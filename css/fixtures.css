@@ -1,0 +1,29 @@
+/* =====================================================
+   fixtures.css - fixtures page only
+   ===================================================== */
+
+/* the row of filters (competition, ground, sort) */
+.filters {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 24px;
+  padding: 16px;
+  background: #FFFFFF;
+  border: 1px solid #D3DACF;
+  border-radius: 10px;
+}
+.filters .field {
+  margin: 0;
+}
+
+/* list on the left, side boxes on the right */
+.listing {
+  display: flex;
+  gap: 32px;
+}
+.listing-left {
+  flex: 1;
+}
+.listing-right {
+  width: 320px;
+}

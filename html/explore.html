@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Explore the stadium · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/explore.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<div class="section shell">
+
+  <div class="explore-top">
+    <div>
+      <h1>Explore the stadium</h1>
+      <p class="hint">A preview of the seats and their view. To buy tickets, use Book tickets.</p>
+    </div>
+    <div class="buttons">
+      <button class="btn btn-light" id="back-button" style="display:none" onclick="goBack()">Back</button>
+      <button class="btn btn-gold" id="book-button" style="display:none" onclick="bookTickets()">Book tickets</button>
+      <a class="btn btn-dark" href="event.html">Back to all stands</a>
+    </div>
+  </div>
+
+  <p class="status" id="status">Point at a stand, then click it.</p>
+
+  <!-- One box holds the photo, the stand shapes and the black screen. -->
+  <div class="stage">
+    <svg viewBox="0 0 1344 756" onmousemove="moveGlow(event)" onclick="pickSeat(event)">
+      <image id="photo" href="../images/overview.jpg" x="0" y="0" width="1344" height="756"/>
+
+      <!-- the 8 stands: see-through until you point at them -->
+      <g id="stand-shapes">
+          <polygon points="945,249 951,268 957,288 961,307 964,327 965,348 966,368 965,388 964,409 961,429 957,448 951,468 945,487 837,448 841,435 844,422 847,409 849,395 850,382 850,368 850,354 849,341 847,327 844,314 841,301 837,288" onmouseover="showName(1)" onclick="pickStand(1)"/>
+          <polygon points="942,495 934,514 925,532 915,549 904,565 892,581 879,596 865,610 851,623 835,634 819,645 803,655 786,664 740,566 750,561 760,554 770,547 779,539 788,530 797,521 805,511 812,500 819,489 825,478 830,466 835,453" onmouseover="showName(2)" onclick="pickStand(2)"/>
+          <polygon points="778,667 760,674 742,680 724,684 706,687 687,689 668,690 649,689 630,687 612,684 594,680 576,674 558,667 601,569 612,573 623,577 634,580 645,582 657,584 668,584 679,584 691,582 702,580 713,577 724,573 735,569" onmouseover="showName(3)" onclick="pickStand(3)"/>
+          <polygon points="550,664 533,655 517,645 501,634 485,623 471,610 457,596 444,581 432,565 421,549 411,532 402,514 394,495 501,453 506,466 511,478 517,489 524,500 531,511 539,521 548,530 557,539 566,547 576,554 586,561 596,566" onmouseover="showName(4)" onclick="pickStand(4)"/>
+          <polygon points="391,487 385,468 379,448 375,429 372,409 371,388 370,368 371,348 372,327 375,307 379,288 385,268 391,249 499,288 495,301 492,314 489,327 487,341 486,354 486,368 486,382 487,395 489,409 492,422 495,435 499,448" onmouseover="showName(5)" onclick="pickStand(5)"/>
+          <polygon points="394,241 402,222 411,204 421,187 432,171 444,155 457,140 471,126 485,113 501,102 517,91 533,81 550,72 596,170 586,175 576,182 566,189 557,197 548,206 539,215 531,225 524,236 517,247 511,258 506,270 501,283" onmouseover="showName(6)" onclick="pickStand(6)"/>
+          <polygon points="558,69 576,62 594,56 612,52 630,49 649,47 668,46 687,47 706,49 724,52 742,56 760,62 778,69 735,167 724,163 713,159 702,156 691,154 679,152 668,152 657,152 645,154 634,156 623,159 612,163 601,167" onmouseover="showName(7)" onclick="pickStand(7)"/>
+          <polygon points="786,72 803,81 819,91 835,102 851,113 865,126 879,140 892,155 904,171 915,187 925,204 934,222 942,241 835,283 830,270 825,258 819,247 812,236 805,225 797,215 788,206 779,197 770,189 760,182 750,175 740,170" onmouseover="showName(8)" onclick="pickStand(8)"/>
+      </g>
+
+      <!-- small yellow box that follows the mouse on the seats step -->
+      <rect id="glow" width="44" height="36" fill="#F5B93F" fill-opacity="0.55" stroke="#FFFFFF" stroke-width="2" style="display:none"/>
+
+      <!-- the black screen -->
+      <rect id="black" x="0" y="0" width="1344" height="756" fill="#000000" style="display:none"/>
+    </svg>
+  </div>
+
+  <p class="note">Step 1: click a stand.  Step 2: click any seat in the photo.  Step 3: see the view from that seat.</p>
+
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/explore.js"></script>
+</body>
+</html>

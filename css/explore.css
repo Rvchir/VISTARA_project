@@ -1,0 +1,56 @@
+/* =====================================================
+   explore.css - Explore page only
+   The picture and the highlights live inside one SVG box,
+   so they always stay lined up.
+   ===================================================== */
+
+.explore-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.explore-top h1 {
+  margin: 0;
+}
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* line of text above the picture */
+.status {
+  margin-bottom: 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* the black stage */
+.stage {
+  background: #000000;
+  border-radius: 10px;
+}
+.stage svg {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+}
+
+/* stands are see-through until you point at them */
+.stage polygon {
+  fill: transparent;
+  stroke: transparent;
+  cursor: pointer;
+}
+.stage polygon:hover {
+  fill: rgba(245, 185, 63, 0.45);
+  stroke: #FFFFFF;
+  stroke-width: 3;
+}
+
+.note {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #4B5B53;
+}

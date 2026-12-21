@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VISTARA · Football tickets</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/index.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<!-- top part: words over a full stadium photo -->
+<div class="hero">
+  <div class="shell hero-row">
+    <div class="hero-text">
+      <h1>Pick the seat, not just the ticket.</h1>
+      <p>Every ground on VISTARA is mapped stand by stand, so you know the view and the price before you pay.</p>
+      <div class="hero-search">
+        <input id="hero-box" type="text" placeholder="Try Mumbai City FC or Mumbai Football Arena">
+        <button onclick="heroSearch()">Search</button>
+      </div>
+      <div class="quick-links">
+        <a href="fixtures.html">This weekend</a>
+        <a href="fixtures.html">Under ₹7,500</a>
+        <a href="competitions.html">Competitions</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 4 picture cards -->
+<div class="section shell">
+  <div class="section-head">
+    <h2>Going fast this week</h2>
+    <p>Prices are per seat and include the booking fee at checkout.</p>
+  </div>
+  <div class="cards">
+    <a href="fixtures.html"><img src="../images/card-isl.png" alt="Indian Super League"></a>
+    <a href="fixtures.html"><img src="../images/card-durand.png" alt="Durand Cup"></a>
+    <a href="fixtures.html"><img src="../images/card-afc.png" alt="AFC Champions League Two"></a>
+    <a href="fixtures.html"><img src="../images/card-hospitality.png" alt="Hospitality boxes"></a>
+  </div>
+</div>
+
+<!-- white box: what you get -->
+<div class="section shell">
+  <div class="promise">
+    <div>
+      <h2>What you get for the price</h2>
+      <p>No surprise fees at the last screen, and a seat map that matches the ground you walk into.</p>
+      <a class="btn btn-dark" href="fixtures.html">Browse fixtures</a>
+    </div>
+    <div>
+      <div class="promise-item">
+        <h4>Full House Guarantee</h4>
+        <p>If your seats do not arrive, we replace them or refund you in full.</p>
+      </div>
+      <div class="promise-item">
+        <h4>The seat you picked</h4>
+        <p>Stand, row and seat number are locked in the moment you check out.</p>
+      </div>
+      <div class="promise-item">
+        <h4>Tickets on your phone</h4>
+        <p>Delivered to your email up to 48 hours before kick-off.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- next matches and clubs -->
+<div class="section shell">
+  <div class="two-cols">
+    <div class="left-col">
+      <div class="section-head">
+        <h2>Next fixtures</h2>
+        <p><a href="fixtures.html">See all</a></p>
+      </div>
+      <div class="fixtures" id="fixture-list"></div>
+    </div>
+    <div class="right-col">
+      <div class="section-head">
+        <h2>By club</h2>
+      </div>
+      <ul class="link-list" id="club-list"></ul>
+    </div>
+  </div>
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/index.js"></script>
+</body>
+</html>

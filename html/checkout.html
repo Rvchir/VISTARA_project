@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/checkout.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<div class="section shell">
+  <ol class="steps" id="steps"></ol>
+
+  <div class="section-head">
+    <h1>Checkout</h1>
+    <p>We are holding your seats for <b id="timer">10:00</b></p>
+  </div>
+
+  <div class="checkout">
+
+    <!-- left: forms -->
+    <div class="checkout-left">
+      <div class="panel">
+        <h2>Who are the tickets for?</h2>
+        <div class="formgrid">
+          <div class="field">
+            <label for="fn">First name</label>
+            <input id="fn" type="text">
+          </div>
+          <div class="field">
+            <label for="ln">Last name</label>
+            <input id="ln" type="text">
+          </div>
+          <div class="field wide">
+            <label for="em">Email</label>
+            <input id="em" type="text">
+            <p class="hint">Your tickets arrive here 48 hours before kick-off.</p>
+          </div>
+          <div class="field">
+            <label for="ph">Mobile</label>
+            <input id="ph" type="text">
+          </div>
+          <div class="field">
+            <label for="cn">Country</label>
+            <select id="cn">
+              <option>India</option>
+              <option>United States</option>
+              <option>United Kingdom</option>
+              <option>Germany</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Payment</h2>
+        <p class="hint">This is a demonstration. Nothing is sent anywhere and no payment is taken.</p>
+        <div class="formgrid">
+          <div class="field wide">
+            <label for="card">Card number</label>
+            <input id="card" type="text" placeholder="0000 0000 0000 0000">
+          </div>
+          <div class="field">
+            <label for="exp">Expires</label>
+            <input id="exp" type="text" placeholder="MM / YY">
+          </div>
+          <div class="field">
+            <label for="cvc">Security code</label>
+            <input id="cvc" type="text">
+          </div>
+        </div>
+        <p><input type="checkbox" id="terms"> I accept the ticket terms and the ground regulations</p>
+      </div>
+    </div>
+
+    <!-- right: the order (filled by checkout.js) -->
+    <div class="panel summary">
+      <h2>Your order</h2>
+      <p class="hint">Mumbai City FC vs Bengaluru FC<br>Durand Cup · Sat 4 Oct 2026, 19:45<br>Mumbai Football Arena, Mumbai</p>
+      <div id="order-lines"></div>
+      <button class="btn btn-gold" id="pay" onclick="pay()">Pay</button>
+      <p id="error" class="error"></p>
+      <p class="hint">Covered by the Full House Guarantee.</p>
+    </div>
+
+  </div>
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/checkout.js"></script>
+</body>
+</html>

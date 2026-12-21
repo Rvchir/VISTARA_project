@@ -1,0 +1,100 @@
+/* =====================================================
+   index.css - home page only
+   ===================================================== */
+
+/* dark top part: text over a full-width stadium photo */
+.hero {
+  padding: 96px 20px;
+  background: linear-gradient(90deg, rgba(6,23,15,.88) 0%, rgba(6,23,15,.55) 55%, rgba(6,23,15,.25) 100%),
+              url("../images/stadium-bg.png") center / cover no-repeat #06170F;
+  color: #EEF1EB;
+}
+.hero-row {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.hero-text {
+  flex: 1;
+  max-width: 680px;
+}
+.hero h1 {
+  font-size: 64px;
+}
+
+.hero-search {
+  display: flex;
+  margin-bottom: 16px;
+  background: #FFFFFF;
+  border-radius: 6px;
+}
+.hero-search input {
+  flex: 1;
+  border: 0;
+  padding: 16px;
+  background: transparent;
+}
+.hero-search button {
+  border: 0;
+  padding: 0 24px;
+  background: #F5B93F;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quick-links {
+  display: flex;
+  gap: 8px;
+}
+.quick-links a {
+  padding: 4px 12px;
+  border: 1px solid #7A897F;
+  border-radius: 20px;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* the 4 picture cards (the words are inside the pictures) */
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 16px;
+}
+.cards img {
+  height: 190px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+/* white box: "What you get for the price" */
+.promise {
+  display: flex;
+  gap: 32px;
+  padding: 32px;
+  background: #FFFFFF;
+  border: 1px solid #D3DACF;
+  border-radius: 10px;
+}
+.promise > div {
+  flex: 1;
+}
+.promise-item {
+  margin-bottom: 12px;
+  padding-left: 12px;
+  border-left: 3px solid #17402F;
+}
+.promise-item p {
+  margin: 0;
+}
+
+/* fixtures on the left, clubs on the right */
+.two-cols {
+  display: flex;
+  gap: 32px;
+}
+.left-col {
+  flex: 1;
+}
+.right-col {
+  width: 320px;
+}

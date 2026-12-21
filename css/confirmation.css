@@ -1,0 +1,42 @@
+/* =====================================================
+   confirmation.css - ticket page only
+   ===================================================== */
+
+/* the ticket: details on the left, QR code on the right */
+.stub {
+  display: flex;
+  margin: 24px 0;
+  background: #FFFFFF;
+  border: 1px solid #D3DACF;
+  border-radius: 10px;
+}
+.stub-main {
+  flex: 1;
+  padding: 24px;
+}
+.stub-main h2 {
+  margin-bottom: 4px;
+}
+.stub-qr {
+  width: 220px;
+  padding: 24px;
+  background: #0D2A20;
+  color: #EEF1EB;
+  border-left: 3px dashed #F5B93F;
+  border-radius: 0 10px 10px 0;
+  text-align: center;
+}
+.stub-qr img {
+  width: 150px;
+  margin: 0 auto 12px auto;
+  padding: 6px;
+  background: #FFFFFF;
+}
+.stub-qr p {
+  margin: 0;
+  font-size: 13px;
+}
+.comp {
+  color: #7A1E3C;
+  font-weight: 600;
+}

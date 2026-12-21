@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pick your seats · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/seats.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<!-- dark bar: which stand are we in -->
+<div class="standbar">
+  <div class="shell standbar-row">
+    <div>
+      <h1>Stand <span id="stand-num"></span> · <span id="stand-name"></span></h1>
+      <p><span id="stand-view"></span> · <b id="stand-price"></b> a seat</p>
+    </div>
+    <p>Mumbai City FC vs Bengaluru FC · Sat 4 Oct, 19:45</p>
+    <a class="btn btn-light btn-small" href="event.html">Back to all stands</a>
+  </div>
+</div>
+
+<div class="shell">
+  <ol class="steps" id="steps"></ol>
+
+  <div class="panel">
+    <p class="pitchline">Pitch</p>
+
+    <!-- rows and seats are made by seats.js -->
+    <div id="seat-map"></div>
+
+    <div class="seat-legend">
+      <span><i style="background:#BFD2C4"></i> Free seat</span>
+      <span><i style="background:#F5B93F"></i> Your pick</span>
+      <span>Sold seats are not shown</span>
+    </div>
+  </div>
+
+  <!-- totals -->
+  <div class="tally">
+    <div><span>Seats</span><b id="t-count">0</b></div>
+    <div><span>Seats subtotal</span><b id="t-sub">₹0</b></div>
+    <div><span>Booking fee</span><b id="t-fee">₹0</b></div>
+    <div><span>Total</span><b id="t-total">₹0</b></div>
+    <p id="t-empty">Click any free seat to add it.</p>
+    <button class="btn btn-gold" id="t-go" onclick="goToCheckout()">Continue to payment</button>
+  </div>
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/seats.js"></script>
+</body>
+</html>

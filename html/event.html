@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mumbai City FC vs Bengaluru FC · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/event.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<!-- dark box with the match details -->
+<div class="eventhead">
+  <div class="shell eventhead-row">
+    <div>
+      <p class="eventhead-comp">Durand Cup · Fourth round</p>
+      <h1>Mumbai City FC vs Bengaluru FC</h1>
+      <p>Kick-off: Saturday 4 October 2026, 19:45</p>
+      <p>Ground: Mumbai Football Arena, Mumbai</p>
+      <p class="eventhead-price">from ₹6,200 per seat</p>
+    </div>
+    <ul class="checks">
+      <li>Seats confirmed by stand, row and number</li>
+      <li>Covered by the Full House Guarantee</li>
+      <li>Groups seated together</li>
+      <li>Tickets sent to your phone 48 hours before kick-off</li>
+    </ul>
+  </div>
+</div>
+
+<div class="shell">
+  <ol class="steps" id="steps"></ol>
+
+  <div class="panel filters">
+    <div class="field">
+      <label for="max">Most I want to pay</label>
+      <select id="max" onchange="showStands()">
+        <option value="0">No limit</option>
+        <option value="9500">₹9,500 a seat</option>
+        <option value="15800">₹15,800 a seat</option>
+        <option value="24100">₹24,100 a seat</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="section shell">
+  <div class="listing">
+
+    <!-- left: the 8 stands (made by event.js) -->
+    <div class="listing-left">
+      <div class="section-head">
+        <h2><span id="count"></span> stands</h2>
+        <p>Cheapest first</p>
+      </div>
+      <div id="offer-list"></div>
+    </div>
+
+    <!-- right: stadium picture. It is only a picture, nothing to click. -->
+    <div class="listing-right">
+      <div class="panel map-panel">
+        <div class="map-head">
+          <div>
+            <h3>Mumbai Football Arena</h3>
+            <p class="hint">Choose a stand to open its seats</p>
+          </div>
+          <button class="dots-button" onclick="toggleMenu()">⋮</button>
+        </div>
+        <div class="dots-menu" id="dots-menu">
+          <a class="btn btn-light btn-small" href="explore.html">Explore</a>
+        </div>
+
+        <div class="map-picture">
+          <img src="../images/stadium-plan.jpg" alt="Stadium plan with 8 numbered stands">
+        </div>
+
+        <div class="legend">
+          <span><i class="gold"></i> Halfway line · ₹19,100</span>
+          <span><i class="silver"></i> Corners · ₹12,000</span>
+          <span><i class="bronze"></i> Behind the goal · ₹6,200</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/event.js"></script>
+</body>
+</html>

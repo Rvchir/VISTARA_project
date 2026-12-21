@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your tickets · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/confirmation.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<div class="section shell">
+
+  <ol class="steps" id="steps"></ol>
+
+  <div class="section-head">
+    <h1>Your seats are booked</h1>
+    <p>Order <b id="order-no"></b></p>
+  </div>
+
+  <p>We have emailed a receipt to <b id="email"></b>. Your tickets arrive in the same inbox two days before kick-off.</p>
+
+  <!-- the ticket -->
+  <div class="stub">
+    <div class="stub-main">
+      <p class="comp">Durand Cup · Fourth round</p>
+      <h2>Mumbai City FC vs Bengaluru FC</h2>
+      <p class="hint">Saturday 4 October 2026, 19:45 · Mumbai Football Arena, Mumbai</p>
+      <table class="table">
+        <tr><th>Name</th><td id="who"></td></tr>
+        <tr><th>Stand</th><td id="stand"></td></tr>
+        <tr><th>Seats</th><td id="seats"></td></tr>
+        <tr><th>Entrance</th><td>Gate 4, West Terrace</td></tr>
+        <tr><th>Paid</th><td id="paid"></td></tr>
+      </table>
+    </div>
+    <div class="stub-qr">
+      <img src="../images/qr.png" alt="Your ticket QR code">
+      <p>Scan at Gate 4</p>
+      <p id="code-no"></p>
+    </div>
+  </div>
+
+  <a class="btn btn-dark" href="fixtures.html">Book another fixture</a>
+  <a class="btn btn-light" href="track.html">Track this order</a>
+
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/confirmation.js"></script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixtures · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/fixtures.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<div class="section shell">
+
+  <div class="section-head">
+    <h1>Fixtures</h1>
+    <p><span id="count"></span> fixtures</p>
+  </div>
+
+  <!-- filters -->
+  <div class="filters">
+    <div class="field">
+      <label>Competition</label>
+      <div class="chips">
+        <button class="chip on" onclick="chooseType('All', this)">All</button>
+        <button class="chip" onclick="chooseType('League', this)">League</button>
+        <button class="chip" onclick="chooseType('Cup', this)">Cup</button>
+        <button class="chip" onclick="chooseType('Continental', this)">Continental</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="ground">Ground</label>
+      <select id="ground" onchange="showFixtures()">
+        <option>All grounds</option>
+        <option>Mumbai Football Arena</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="sort">Sort by</label>
+      <select id="sort" onchange="showFixtures()">
+        <option value="date">Date, soonest first</option>
+        <option value="price">Price, lowest first</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="listing">
+    <div class="listing-left">
+      <div class="fixtures" id="fixture-list"></div>
+      <p id="none" class="hint" style="display:none">No fixtures match. Try another filter.</p>
+    </div>
+
+    <div class="listing-right">
+      <div class="section-head"><h3>Cheapest right now</h3></div>
+      <ul class="link-list" id="cheap-list"></ul>
+
+      <div class="panel">
+        <h3>Can't find a fixture?</h3>
+        <p class="hint">Leave your email and we will tell you when new fixtures go on sale.</p>
+        <div class="field">
+          <label for="alert-email">Email</label>
+          <input id="alert-email" type="text" placeholder="you@example.com">
+        </div>
+        <button class="btn btn-dark" onclick="setReminder()">Set a reminder</button>
+        <p id="reminder-msg" class="hint"></p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/fixtures.js"></script>
+</body>
+</html>

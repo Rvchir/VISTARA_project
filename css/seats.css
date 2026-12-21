@@ -1,0 +1,93 @@
+/* =====================================================
+   seats.css - seat picking page only
+   ===================================================== */
+
+/* dark bar at the top: which stand are we in */
+.standbar {
+  padding: 24px 0;
+  background: #06170F;
+  color: #EEF1EB;
+}
+.standbar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.standbar h1 {
+  margin: 0;
+}
+.standbar p {
+  margin: 0;
+}
+.standbar b {
+  color: #F5B93F;
+}
+
+.pitchline {
+  padding: 6px;
+  background: #17462F;
+  color: #EEF1EB;
+  text-align: center;
+}
+
+/* one row = letter + seats */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.row-letter {
+  width: 24px;
+  font-weight: 700;
+}
+.seat {
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: #BFD2C4;
+  font-size: 11px;
+  cursor: pointer;
+}
+.seat.picked {
+  background: #F5B93F;
+  font-weight: 700;
+}
+
+.seat-legend {
+  display: flex;
+  gap: 20px;
+  margin-top: 20px;
+  font-size: 13px;
+}
+.seat-legend i {
+  display: inline-block;
+  width: 18px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* dark bar with the totals */
+.tally {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-top: 20px;
+  padding: 20px;
+  background: #0D2A20;
+  color: #EEF1EB;
+  border-radius: 10px;
+}
+.tally span {
+  display: block;
+  font-size: 13px;
+}
+.tally b {
+  font-size: 22px;
+}
+.tally p {
+  margin: 0;
+}

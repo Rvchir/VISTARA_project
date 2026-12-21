@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competitions · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/index.css">
+</head>
+<body>
+<div id="header"></div>
+<div class="section shell">
+  <div class="section-head">
+    <h1>Competitions</h1>
+    <p>All matches are played at Mumbai Football Arena, Mumbai.</p>
+  </div>
+  <div class="cards">
+    <a href="#" onclick="openComp('Indian Super League')"><img src="../images/card-isl.png" alt="Indian Super League"></a>
+    <a href="#" onclick="openComp('Durand Cup')"><img src="../images/card-durand.png" alt="Durand Cup"></a>
+    <a href="#" onclick="openComp('AFC Champions League Two')"><img src="../images/card-afc.png" alt="AFC Champions League Two"></a>
+    <a href="#" onclick="openComp('')"><img src="../images/card-hospitality.png" alt="Hospitality boxes"></a>
+  </div>
+</div>
+<div id="footer"></div>
+<script src="../js/common.js"></script>
+<script>
+function openComp(name) { save("search", name); location.href = "fixtures.html"; }
+</script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+/* =====================================================
+   event.css - match page only
+   ===================================================== */
+
+/* dark box with the match details */
+.eventhead {
+  padding: 32px 0;
+  background: #06170F;
+  color: #EEF1EB;
+}
+.eventhead-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 32px;
+}
+.eventhead p {
+  margin-bottom: 4px;
+}
+.eventhead-comp {
+  color: #F5B93F;
+}
+.eventhead-price {
+  margin-top: 12px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.checks li {
+  margin-bottom: 8px;
+}
+
+/* price filter */
+.filters {
+  width: 280px;
+}
+
+/* stands on the left, picture on the right */
+.listing {
+  display: flex;
+  gap: 32px;
+}
+.listing-left {
+  flex: 1;
+}
+.listing-right {
+  width: 440px;
+}
+
+/* one stand in the list */
+.offer {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 20px;
+  background: #FFFFFF;
+  border: 1px solid #D3DACF;
+  border-radius: 10px;
+}
+.offer-sub {
+  font-size: 13px;
+  color: #4B5B53;
+}
+.offer-facts li {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.offer-buy {
+  text-align: right;
+}
+.offer-price {
+  font-size: 24px;
+  font-weight: 700;
+}
+.offer-price span {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+.offer-buy select {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px;
+}
+
+/* small coloured circle before the stand name */
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+.gold   { background: #F5B93F; }
+.silver { background: #6E9CC4; }
+.bronze { background: #8FAE7C; }
+
+/* picture box on the right */
+.map-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.dots-button {
+  padding: 0 12px;
+  border: 1px solid #B6C1B2;
+  border-radius: 6px;
+  background: #FFFFFF;
+  font-size: 22px;
+  cursor: pointer;
+}
+.dots-menu {
+  display: none;
+  margin-bottom: 12px;
+  text-align: right;
+}
+.map-picture img {
+  border-radius: 6px;
+}
+.legend {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.legend span {
+  display: block;
+  margin-bottom: 4px;
+}
+.legend i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+/* dark map box: title, round three-dot button, picture, price legend */
+.map-panel {
+  padding: 32px;
+  background: #0A1A12;
+  border: 0;
+  border-radius: 16px;
+  color: #EEF1EB;
+}
+.map-panel h3 {
+  font-size: 32px;
+  margin: 0 0 4px;
+}
+.map-panel .hint {
+  color: #B8C4BA;
+  font-size: 18px;
+}
+.map-panel .dots-button {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #1B2E24;
+  color: #EEF1EB;
+}
+.map-panel .map-picture {
+  margin: 16px 0 24px;
+}
+.map-panel .map-picture img {
+  width: 100%;
+  border-radius: 12px;
+}
+.map-panel .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  font-size: 18px;
+}
+.map-panel .legend span {
+  margin: 0;
+}
+.map-panel .legend i {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}

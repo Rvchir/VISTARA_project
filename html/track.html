@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find my order · VISTARA</title>
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/track.css">
+</head>
+<body>
+
+<div id="header"></div>
+
+<div class="section shell">
+
+  <div class="section-head">
+    <h1>Find my order</h1>
+    <p>Answers to the things people ask most.</p>
+  </div>
+
+  <div class="two-cols">
+    <div class="left-col">
+
+      <div class="panel">
+        <h2>Look up an order</h2>
+        <div class="form-row">
+          <div class="field">
+            <label for="ord">Order number</label>
+            <input id="ord" type="text" placeholder="VST-0000-000">
+          </div>
+          <div class="field">
+            <label for="oem">Email on the order</label>
+            <input id="oem" type="text" placeholder="you@example.com">
+          </div>
+        </div>
+        <button class="btn btn-gold" onclick="findOrder()">Show my order</button>
+        <p id="result" class="error"></p>
+      </div>
+
+      <div class="panel">
+        <h2>Ticket delivery</h2>
+        <table class="table">
+          <tr><th>Mobile tickets</th><td>Emailed 48 hours before kick-off. Free.</td></tr>
+          <tr><th>QR code</th><td>Every ticket has a QR code. Scan it at your gate.</td></tr>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>Refunds and resales</h2>
+        <p>If a fixture is cancelled, we refund the full amount including the booking fee, within five working days.</p>
+        <p>If a fixture moves date or time, your seats move with it. Tell us within seven days if the new date does not work and we will refund you.</p>
+        <p>Change of mind is not refundable, but you can list your seats for resale up to four hours before kick-off.</p>
+      </div>
+
+    </div>
+
+    <div class="right-col">
+      <div class="panel">
+        <h2>Still stuck?</h2>
+        <p class="hint">Our box office answers from 09:00 to 20:00, seven days a week.</p>
+        <table class="table">
+          <tr><th>Phone</th><td>0800 555 0142</td></tr>
+          <tr><th>Email</th><td>help@vistara.example</td></tr>
+          <tr><th>Matchdays</th><td>Gate 4 help point</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div id="footer"></div>
+
+<script src="../js/common.js"></script>
+<script src="../js/track.js"></script>
+</body>
+</html>
