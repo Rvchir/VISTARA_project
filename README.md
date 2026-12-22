@@ -6,7 +6,7 @@ The project is built with HTML, CSS, and vanilla JavaScript. It uses sample fixt
 
 ## Features
 
-- Homepage with featured competitions and upcoming fixtures
+- Homepage with a full-width stadium photo, featured competitions and upcoming fixtures
 - Fixture listings, competition filters, and match details
 - Stadium seating plan, stand overview, and seat-view preview
 - Seat selection with booking totals
@@ -50,4 +50,4 @@ The site's pages are in `html/`:
 - `confirmation.html` - Sample ticket confirmation
 - `track.html` - Order lookup
 
-All fixture, ground, and price details are sample content for demonstration. The checkout does not submit personal or payment information.
+All fixtures are played at Mumbai Football Arena, Mumbai. Fixture and price details are sample content. The checkout does not submit personal or payment information.

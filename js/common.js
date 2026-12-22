@@ -59,10 +59,6 @@ document.getElementById("footer").innerHTML = `
           </ul>
         </div>
       </div>
-      <p class="legal">
-        A student project. Clubs, grounds, fixtures and prices are invented for demonstration.
-        Built with HTML, CSS and a little plain JavaScript.
-      </p>
     </div>
   </div>
 `;
