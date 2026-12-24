@@ -73,10 +73,11 @@ function showCheapest() {
 
 // ---------- reminder box ----------
 function setReminder() {
-  const email = document.getElementById("alert-email").value;
+  const input = document.getElementById("alert-email");
+  const email = input.value;
   const message = document.getElementById("reminder-msg");
 
-  if (email.indexOf("@") === -1) {
+  if (email === "" || !input.checkValidity()) {
     message.textContent = "Please type a real email address.";
   } else {
     message.textContent = "Done. We will email " + email + " when new fixtures go on sale.";
