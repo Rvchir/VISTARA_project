@@ -1,0 +1,745 @@
+<!doctype html>
+<!-- =====================================================================
+     VISTARA stadium - 3D preview (one single file, no other files needed)
+
+     WHAT THIS PAGE DOES
+       1. Draws a football stadium in 3D (2 tiers of seats, running track,
+          pitch, glass roof) with a real-looking surrounding: sky, grass,
+          ring road, car parks, trees and small buildings.
+       2. Drag the mouse to rotate round it, scroll to zoom.
+       3. Click any seat: the camera flies into that seat and you see the
+          pitch exactly as a spectator would. Drag to look around, scroll
+          to zoom, press "Back to stadium" (or Esc) to return.
+       Every seat is free. There is no booking here, it is only a preview.
+
+     HOW IT IS BUILT
+       The 3D drawing is done by the free library Three.js (loaded below).
+       The code is in 11 numbered parts, from top to bottom.
+     ===================================================================== -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- makes the page fit phone screens properly -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VISTARA stadium - 3D preview</title>
+
+<!-- the two fonts used on every other VISTARA page -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Spline+Sans:wght@400;500;600&display=swap">
+
+<style>
+  /* the page has no scrollbars: the 3D canvas fills the whole window */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0D2A20;
+               font-family: "Spline Sans", Arial, sans-serif; }
+
+  /* the canvas is the 3D picture; "touch-action: none" lets fingers drag it */
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+  canvas.drag { cursor: grabbing; }   /* class added while the mouse is held down */
+
+  /* "Back to stadium" button: VISTARA yellow with dark green text (hidden until a seat is locked) */
+  #back { position: fixed; left: 18px; top: 72px; display: none; padding: 10px 20px;
+          border: 0; border-radius: 8px; background: #F5B93F; color: #0D2A20;
+          font-family: Archivo, Arial, sans-serif; font-weight: 700; font-size: 15px; cursor: pointer; }
+  #back:hover { background: #ffc95c; }
+
+  /* "Back to explore" link: always visible, returns to the explore page */
+  #explore { position: fixed; left: 18px; top: 18px; padding: 10px 20px; border-radius: 8px;
+             background: #F5B93F; color: #0D2A20; text-decoration: none;
+             font-family: Archivo, Arial, sans-serif; font-weight: 700; font-size: 15px; }
+  #explore:hover { background: #ffc95c; }
+
+  /* seat label at the bottom: dark green box with a yellow left edge (hidden until a seat is locked) */
+  #tag { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: none;
+         padding: 12px 20px; border-radius: 8px; border-left: 5px solid #F5B93F;
+         background: #0D2A20; color: #fff; font-size: 14px; white-space: nowrap;
+         box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+  #tag b { color: #F5B93F; font-family: Archivo, Arial, sans-serif; }   /* stand name in yellow */
+  #tag span { color: #b9c8bd; margin-left: 8px; }                       /* small hint text */
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>                                   <!-- the 3D picture is drawn here -->
+<a id="explore" href="explore.html">&larr; Back to explore</a>
+<button id="back">&larr; Back to stadium</button>          <!-- leaves the seat view -->
+<div id="tag"></div>                                       <!-- shows stand / row / seat of the locked seat -->
+
+<!-- Three.js: the 3D library (version r128) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+"use strict";   // makes JavaScript report silly mistakes (like misspelled variables) instead of ignoring them
+
+/* =====================================================================
+   1. SETTINGS - numbers you can change to reshape the stadium
+   ===================================================================== */
+
+const TAU = Math.PI * 2;            // a full circle in radians (360 degrees)
+
+// The 8 stands. Stand 1 is East (right side on the first screen) and the numbers go round the bowl.
+const STANDS = ["East", "South-East", "South", "South-West", "West", "North-West", "North", "North-East"];
+
+// The two tiers of seats, exactly 2 like the photo.
+//   rx, rz    : size of the first row (half-width across x, half-length along z), in metres
+//   rows      : how many rows of seats
+//   y         : height of the first row above the ground
+//   dr        : how far each next row steps outwards
+//   dy        : how much each next row steps upwards (this makes the slope)
+//   perStand  : how many seat blocks each of the 8 stands is split into (stairs go between blocks)
+const TIERS = [
+  { name: "Lower tier", rows: 16, rx: 51.5, rz: 73.5, y: 1.6,  dr: 0.95, dy: 0.5,  perStand: 3 },
+  { name: "Upper tier", rows: 14, rx: 74,   rz: 96,   y: 15.0, dr: 0.85, dy: 0.62, perStand: 2 }
+];
+// work out the outer edge and the floor heights of each tier (used to build the concrete)
+TIERS.forEach(t => {
+  t.rxTop = t.rx + t.rows * t.dr;           // outer x radius of the last row
+  t.rzTop = t.rz + t.rows * t.dr;           // outer z radius of the last row
+  t.yTop  = t.y + t.rows * t.dy;            // height of the last row
+});
+
+const SEAT_SPACING = 0.62;   // metres between seat centres along a row
+const AISLE_GAP = 0.022;     // empty angle (radians) left on each side of a block = the stairs
+
+/* =====================================================================
+   2. RENDERER, SCENE, CAMERA, LIGHTS, SKY
+   ===================================================================== */
+
+const canvas = document.getElementById("c");
+
+// the renderer turns the 3D world into pixels on the canvas
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));   // sharp on retina screens, but not too heavy
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;                   // correct colours
+
+// the scene holds every object. A light haze (fog) hides the far edge of the world, like real air
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xcfe0ee, 500, 1500);
+
+// the camera is our eye: 48 degrees wide, sees things between 0.5 m and 3000 m away
+const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.5, 3000);
+
+// soft light from the sky (white) and the ground (green-grey) so nothing is pitch black
+scene.add(new THREE.HemisphereLight(0xffffff, 0x77806c, 0.55));
+// the sun: a strong light from one direction, which gives the shaded sides of walls
+const sun = new THREE.DirectionalLight(0xfff3dd, 0.55);
+sun.position.set(80, 160, 60);
+scene.add(sun);
+
+/* =====================================================================
+   3. SMALL HELPER FUNCTIONS used by every part below
+   ===================================================================== */
+
+// makeTexture: draws a picture with the normal 2D canvas commands and turns it into a 3D texture.
+//   w, h : size of the picture in pixels.   draw(ctx, w, h) : the function that paints it.
+function makeTexture(w, h, draw) {
+  const cv = document.createElement("canvas");   // a hidden canvas to paint on
+  cv.width = w; cv.height = h;
+  draw(cv.getContext("2d"), w, h);               // paint it
+  const tex = new THREE.CanvasTexture(cv);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;  // allows the picture to repeat like tiles
+  return tex;
+}
+
+// ringStrip: builds a band that follows an oval (ellipse) around the stadium.
+// It goes from the oval (rx1, rz1) at height y1 to the oval (rx2, rz2) at height y2.
+//   - same radius, different heights  -> a vertical wall
+//   - different radius, same height   -> a flat ring (road, walkway)
+//   - both different                  -> a slope (seat slab, roof)
+//   repeatU : how many times the texture repeats once round the oval
+function ringStrip(rx1, rz1, y1, rx2, rz2, y2, material, repeatU) {
+  const steps = 160;                              // the oval is made of 160 small straight pieces
+  const pos = [], uv = [], index = [];            // point positions, texture coordinates, triangles
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * TAU;                  // angle round the oval
+    const c = Math.cos(a), s = Math.sin(a);
+    pos.push(rx1 * c, y1, rz1 * s);               // point on the inner edge
+    pos.push(rx2 * c, y2, rz2 * s);               // point on the outer edge
+    uv.push((i / steps) * repeatU, 0);            // texture coordinates (u along, v across)
+    uv.push((i / steps) * repeatU, 1);
+  }
+  for (let i = 0; i < steps; i++) {               // join neighbouring points with 2 triangles each
+    const k = i * 2;
+    index.push(k, k + 2, k + 1,  k + 1, k + 2, k + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();                     // tells the lights which way each surface faces
+  return new THREE.Mesh(geo, material);
+}
+
+// solids: the concrete parts of the stadium. They are remembered so that, when you click,
+// a seat hidden behind a wall cannot be selected by mistake (see part 9).
+const solids = [];
+function addSolid(mesh) { scene.add(mesh); solids.push(mesh); }
+
+// a tiny random-number generator that always gives the same numbers,
+// so trees and cars are in the same place every time the page opens
+let seed = 2026;
+function random() {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 4294967296;                       // a number between 0 and 1
+}
+
+/* =====================================================================
+   4. MATERIALS = the "paint" of each part
+   ===================================================================== */
+
+// the glass-and-steel roof picture: a real crop of the roof from the stadium photo (embedded text)
+const roofTexture = new THREE.TextureLoader().load("data:image/jpeg;base64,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");
+roofTexture.encoding = THREE.sRGBEncoding;
+roofTexture.wrapS = roofTexture.wrapT = THREE.RepeatWrapping;
+
+// concrete step texture for the sloping seat slabs (light top edge, dark shadow line)
+const stepTexture = makeTexture(64, 64, (g, w, h) => {
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#c9ccd2"); grad.addColorStop(0.78, "#b2b6bd");
+  grad.addColorStop(0.84, "#7b8088"); grad.addColorStop(1, "#a4a8af");
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+});
+stepTexture.repeat.set(70, 16);        // 70 steps round the oval, 16 rows up the slope
+
+// dark band with small windows: the concourse wall between the two tiers
+const wallTexture = makeTexture(512, 64, (g, w, h) => {
+  g.fillStyle = "#b4b8bf"; g.fillRect(0, 0, w, h);          // grey wall
+  g.fillStyle = "#3b4047";
+  for (let i = 0; i < 32; i++) g.fillRect(i * 16 + 3, 22, 10, 20);   // 32 dark windows
+});
+wallTexture.repeat.set(10, 1);
+
+const MAT = {
+  slab:     new THREE.MeshLambertMaterial({ map: stepTexture, side: THREE.DoubleSide }),     // seat slabs
+  wall:     new THREE.MeshLambertMaterial({ map: wallTexture, side: THREE.DoubleSide }),     // concourse wall
+  concrete: new THREE.MeshLambertMaterial({ color: 0xb9bcc3, side: THREE.DoubleSide }),      // light concrete
+  dark:     new THREE.MeshLambertMaterial({ color: 0x8e929a, side: THREE.DoubleSide }),      // dark concrete
+  teal:     new THREE.MeshLambertMaterial({ color: 0x1ea79d, side: THREE.DoubleSide }),      // teal roof band
+  steel:    new THREE.MeshLambertMaterial({ color: 0xe9edf2 }),                              // white steel
+  glass:    new THREE.MeshLambertMaterial({ color: 0xcfe6f4, transparent: true, opacity: 0.3,
+                                           side: THREE.DoubleSide, depthWrite: false }),   // see-through glass
+  roof:     new THREE.MeshBasicMaterial({ map: roofTexture, side: THREE.DoubleSide,
+                                          transparent: true, opacity: 0.6, depthWrite: false }) // photo roof
+};
+
+/* =====================================================================
+   5. THE ENVIRONMENT OUTSIDE THE STADIUM (sky, ground, roads, car parks, trees, buildings)
+      The photo shows: grass, a ring road, grey paved squares at the left and right,
+      car parks in the corners, rows of trees and a few small buildings.
+   ===================================================================== */
+
+// ---- sky: a huge ball around everything, painted blue at the top and pale near the horizon
+{
+  const skyTexture = makeTexture(8, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#3f86c9");      // deep blue overhead
+    grad.addColorStop(0.5, "#8fbbe2");    // lighter blue
+    grad.addColorStop(1, "#dcebf5");      // almost white at the horizon
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  });
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(2000, 24, 16),
+    new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, fog: false })  // BackSide: we look from inside
+  );
+  scene.add(sky);
+}
+
+// ---- ground: a big flat grass disc
+{
+  const grass = new THREE.Mesh(
+    new THREE.CircleGeometry(1800, 48),
+    new THREE.MeshLambertMaterial({ color: 0x6f9650 })
+  );
+  grass.rotation.x = -Math.PI / 2;     // circles are made standing up, so lay it flat
+  grass.position.y = -0.3;             // slightly below 0 so roads can sit on top without flickering
+  scene.add(grass);
+}
+
+// ---- ring road round the stadium (dark asphalt) with a pale kerb line on each side
+{
+  const asphalt = new THREE.MeshLambertMaterial({ color: 0x3b3e42, side: THREE.DoubleSide });
+  const kerb    = new THREE.MeshLambertMaterial({ color: 0xcfd2d4, side: THREE.DoubleSide });
+  scene.add(ringStrip(150, 172, 0.05, 168, 190, 0.05, asphalt, 1));      // the road
+  scene.add(ringStrip(149, 171, 0.06, 150, 172, 0.06, kerb, 1));         // inner kerb
+  scene.add(ringStrip(168, 190, 0.06, 169, 191, 0.06, kerb, 1));         // outer kerb
+  // paved ground between the stadium wall and the road (light grey concrete)
+  scene.add(ringStrip(119, 141, 0.04, 150, 172, 0.04,
+            new THREE.MeshLambertMaterial({ color: 0xa9adb0, side: THREE.DoubleSide }), 1));
+}
+
+// ---- two paved squares (light grey tiles) at the left and right of the stadium
+{
+  const tiles = makeTexture(64, 64, (g, w, h) => {
+    g.fillStyle = "#b9bcbd"; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#9fa3a5"; g.lineWidth = 2; g.strokeRect(0, 0, w, h);   // thin joint lines
+  });
+  tiles.repeat.set(16, 24);
+  const paving = new THREE.MeshLambertMaterial({ map: tiles });
+  [-1, 1].forEach(side => {                                    // -1 = left, +1 = right
+    const square = new THREE.Mesh(new THREE.PlaneGeometry(70, 120), paving);
+    square.rotation.x = -Math.PI / 2;
+    square.position.set(side * 235, 0.05, 0);
+    scene.add(square);
+  });
+}
+
+// ---- car parks in the four corners, filled with small coloured cars
+{
+  const lot = new THREE.MeshLambertMaterial({ color: 0x55595d });
+  const carBody = new THREE.InstancedMesh(                      // one box shape repeated for many cars
+    new THREE.BoxGeometry(1.8, 1.4, 4.2),
+    new THREE.MeshLambertMaterial(), 400);
+  const dummy = new THREE.Object3D();                           // a helper used to place each car
+  const carColors = [0xffffff, 0xc7c9cc, 0x222222, 0xb02a2a, 0x2c5aa0, 0xd9a21b];
+  let cars = 0;
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {  // the four corners
+    const cx = sx * 235, cz = sz * 215;                         // centre of this car park
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 70), lot);
+    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0.05, cz);
+    scene.add(ground);
+    for (let i = -7; i <= 7; i++) {                             // 15 columns of cars
+      for (let j = -4; j <= 4; j += 2) {                        // 5 rows of cars
+        if (random() < 0.3 || cars >= 400) continue;            // 30% of the spaces stay empty
+        dummy.position.set(cx + i * 5.6, 0.8, cz + j * 7);
+        dummy.updateMatrix();
+        carBody.setMatrixAt(cars, dummy.matrix);
+        carBody.setColorAt(cars, new THREE.Color(carColors[Math.floor(random() * carColors.length)]));
+        cars++;
+      }
+    }
+  });
+  carBody.count = cars;                                         // draw only the cars we placed
+  scene.add(carBody);
+}
+
+// ---- small buildings (boxes) between the road and the car parks
+{
+  const wall = new THREE.MeshLambertMaterial({ color: 0xd9d4c8 });
+  const roof = new THREE.MeshLambertMaterial({ color: 0x8a5a44 });
+  const spots = [[-215, -120], [215, -125], [-215, 120], [215, 125], [-110, -230], [110, 230], [-120, 235], [120, -235]];
+  spots.forEach(([x, z]) => {
+    const w = 18 + random() * 14, d = 12 + random() * 10, h = 6 + random() * 6;   // width, depth, height
+    const house = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall);
+    house.position.set(x, h / 2, z);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 1, 0.8, d + 1), roof);    // flat roof slab
+    top.position.set(x, h + 0.4, z);
+    scene.add(house, top);
+  });
+}
+
+// ---- trees: round green tops on thin brown trunks, scattered on the grass
+{
+  const COUNT = 420;
+  const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(3.2, 8, 6),
+                  new THREE.MeshLambertMaterial(), COUNT);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.45, 3, 6),
+                  new THREE.MeshLambertMaterial({ color: 0x5b4330 }), COUNT);
+  const dummy = new THREE.Object3D();
+  const greens = [0x2f6b2a, 0x3b7d32, 0x4a8c3a, 0x255a26];
+  let n = 0;
+  while (n < COUNT) {
+    const x = (random() - 0.5) * 1000, z = (random() - 0.5) * 1000;     // a random spot
+    const outsideRoad = (x * x) / (200 * 200) + (z * z) / (222 * 222) > 1;   // not on the stadium / road oval
+    const onSquare = Math.abs(Math.abs(x) - 235) < 50 && Math.abs(z) < 70;   // not on the paved squares
+    const onCarPark = Math.abs(Math.abs(x) - 235) < 55 && Math.abs(Math.abs(z) - 215) < 45;  // not on a car park
+    if (!outsideRoad || onSquare || onCarPark) continue;                // try another spot
+    const size = 0.8 + random() * 0.7;                                  // tree size
+    dummy.scale.set(size, size, size);
+    dummy.position.set(x, 1.5 * size, z); dummy.updateMatrix(); trunks.setMatrixAt(n, dummy.matrix);
+    dummy.position.set(x, 5.4 * size, z); dummy.updateMatrix(); leaves.setMatrixAt(n, dummy.matrix);
+    leaves.setColorAt(n, new THREE.Color(greens[Math.floor(random() * greens.length)]));
+    n++;
+  }
+  scene.add(trunks, leaves);
+}
+
+/* =====================================================================
+   6. THE FIELD: red running track, lane lines and the green pitch
+      The long side of the pitch runs along z (up/down the screen), like the photo.
+   ===================================================================== */
+
+{
+  // red track: a flat oval that fills the whole floor of the bowl (the pitch is laid on top)
+  const track = new THREE.Mesh(new THREE.CircleGeometry(1, 120), new THREE.MeshLambertMaterial({ color: 0xae4b34 }));
+  track.scale.set(50.3, 72.3, 1);                  // the circle is stretched into an oval
+  track.rotation.x = -Math.PI / 2; track.position.y = 0.02;
+  scene.add(track);
+
+  // 5 thin pale lines on the track = the running lanes
+  for (let k = 1; k < 6; k++) {
+    const lane = new THREE.Mesh(new THREE.RingGeometry(0.9965, 1, 120),
+                 new THREE.MeshBasicMaterial({ color: 0xd9b39f, side: THREE.DoubleSide }));
+    lane.scale.set(40.5 + k * 1.6, 62.5 + k * 1.8, 1);
+    lane.rotation.x = -Math.PI / 2; lane.position.y = 0.035;
+    scene.add(lane);
+  }
+
+  // pitch picture: green mowing stripes and white lines, drawn by code (10 pixels = 1 metre)
+  const px = 10;
+  const pitchTexture = makeTexture(68 * px, 105 * px, (g, w, h) => {
+    for (let i = 0; i < 15; i++) {                                    // 15 alternating light/dark stripes
+      g.fillStyle = i % 2 ? "#2f7d36" : "#286f2f";
+      g.fillRect(0, i * h / 15, w, h / 15 + 1);
+    }
+    g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 2.4; g.fillStyle = "#fff";
+    const m = 2 * px;                                                 // 2 m margin inside the picture
+    g.strokeRect(m, m, w - 2 * m, h - 2 * m);                         // outer touch lines
+    g.beginPath(); g.moveTo(m, h / 2); g.lineTo(w - m, h / 2); g.stroke();                 // halfway line
+    g.beginPath(); g.arc(w / 2, h / 2, 9.15 * px, 0, TAU); g.stroke();                     // centre circle
+    [0, 1].forEach(end => {                                           // the two goal ends
+      const y0 = end ? h - m : m;
+      g.strokeRect(w / 2 - 20.15 * px, end ? y0 - 16.5 * px : y0, 40.3 * px, 16.5 * px);   // penalty box
+      g.strokeRect(w / 2 - 9.15 * px, end ? y0 - 5.5 * px : y0, 18.3 * px, 5.5 * px);      // goal box
+    });
+  });
+  pitchTexture.repeat.set(1, 1);
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(68, 105), new THREE.MeshLambertMaterial({ map: pitchTexture }));
+  pitch.rotation.x = -Math.PI / 2; pitch.position.y = 0.08;           // a real pitch is 68 m x 105 m
+  scene.add(pitch);
+}
+
+/* =====================================================================
+   7. THE BOWL: concrete slopes, walls and the walkway between the 2 tiers
+   ===================================================================== */
+
+{
+  const lower = TIERS[0], upper = TIERS[1];
+
+  // for each tier: a sloping slab under the seats, a front wall and a low barrier
+  TIERS.forEach((t, i) => {
+    const footY = i === 0 ? 0.05 : t.y - 1.0;    // the lower tier's wall starts on the ground
+    addSolid(ringStrip(t.rx - 1.2, t.rz - 1.2, t.y - 0.8, t.rxTop + 1, t.rzTop + 1, t.yTop, MAT.slab, 1));  // slope
+    addSolid(ringStrip(t.rx - 1.2, t.rz - 1.2, footY, t.rx - 1.2, t.rz - 1.2, t.y - 0.8, MAT.dark, 1));     // front wall
+    addSolid(ringStrip(t.rx - 1.15, t.rz - 1.15, t.y - 0.8, t.rx - 1.15, t.rz - 1.15, t.y + 0.1, MAT.concrete, 1)); // barrier
+  });
+
+  // dark band of windows between the top of the lower tier and the floor of the upper tier
+  addSolid(ringStrip(lower.rxTop + 1, lower.rzTop + 1, lower.yTop, lower.rxTop + 1, lower.rzTop + 1, upper.y - 0.8, MAT.wall, 1));
+  // flat walkway (concourse) in front of the upper tier
+  addSolid(ringStrip(lower.rxTop + 1, lower.rzTop + 1, upper.y - 0.8, upper.rx - 1.2, upper.rz - 1.2, upper.y - 0.8, MAT.dark, 1));
+  // back wall behind the last row of the upper tier
+  addSolid(ringStrip(upper.rxTop + 1, upper.rzTop + 1, upper.yTop, upper.rxTop + 1, upper.rzTop + 1, upper.yTop + 2.6, MAT.concrete, 1));
+  // outside wall of the stadium, from the ground up to the back of the upper tier
+  addSolid(ringStrip(upper.rxTop + 1, upper.rzTop + 1, 0, upper.rxTop + 1, upper.rzTop + 1, upper.yTop, MAT.dark, 1));
+}
+
+/* =====================================================================
+   8. ROOF: a wide glass-and-steel ring with a teal band, steel ribs and a glass facade
+   ===================================================================== */
+
+{
+  const IN  = { rx: 90,  rz: 112, y: 34 };    // inner edge of the roof (over the seats)
+  const OUT = { rx: 126, rz: 148, y: 38 };    // outer edge (higher, so rain runs inwards)
+
+  // the roof surface, painted with the real roof photo (it repeats 48 times round the oval)
+  scene.add(ringStrip(IN.rx, IN.rz, IN.y, OUT.rx, OUT.rz, OUT.y, MAT.roof, 48));
+  // teal band along the inner edge (the blue-green stripe in your photo)
+  scene.add(ringStrip(IN.rx, IN.rz, IN.y - 1.6, IN.rx, IN.rz, IN.y + 0.4, MAT.teal, 1));
+  // white steel beam along the outer edge
+  scene.add(ringStrip(OUT.rx, OUT.rz, OUT.y - 0.8, OUT.rx, OUT.rz, OUT.y + 0.9, MAT.steel, 1));
+
+  // 64 steel ribs from the inner to the outer edge (the trusses in the photo)
+  const ribShape = new THREE.BoxGeometry(0.45, 0.45, 1);      // a thin bar, 1 m long (stretched below)
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * TAU;
+    const p1 = new THREE.Vector3(IN.rx * Math.cos(a),  IN.y + 0.4,  IN.rz * Math.sin(a));
+    const p2 = new THREE.Vector3(OUT.rx * Math.cos(a), OUT.y + 0.4, OUT.rz * Math.sin(a));
+    const rib = new THREE.Mesh(ribShape, MAT.steel);
+    rib.scale.z = p1.distanceTo(p2);                           // stretch the bar to the right length
+    rib.position.copy(p1).add(p2).multiplyScalar(0.5);         // put it half-way between the two ends
+    rib.lookAt(p2);                                            // turn it to point at the outer end
+    scene.add(rib);
+  }
+
+  // glass facade under the roof edge, held by 48 white columns
+  const FACADE = { rx: 119, rz: 141 };
+  scene.add(ringStrip(FACADE.rx, FACADE.rz, 0, FACADE.rx, FACADE.rz, OUT.y - 0.8, MAT.glass, 1));
+  const column = new THREE.CylinderGeometry(0.5, 0.6, OUT.y, 8);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * TAU;
+    const post = new THREE.Mesh(column, MAT.steel);
+    post.position.set(FACADE.rx * Math.cos(a), OUT.y / 2, FACADE.rz * Math.sin(a));
+    scene.add(post);
+  }
+}
+
+/* =====================================================================
+   9. SEATS: every seat is placed, coloured and made clickable
+   ===================================================================== */
+
+// ---- 9a. work out where every seat goes. Each seat is one object in the list "seats".
+const seats = [];   // each: { x, y, z, yaw, tier, stand, row, num }
+TIERS.forEach((tier, tierIndex) => {
+  for (let row = 0; row < tier.rows; row++) {
+    const rx = tier.rx + row * tier.dr;       // this row's oval size
+    const rz = tier.rz + row * tier.dr;
+    const y  = tier.y + row * tier.dy;        // this row's height
+    for (let stand = 0; stand < 8; stand++) {
+      let seatNumber = 0;                     // seat numbers start again at 1 in every row of every stand
+      const standStart = stand * (TAU / 8) - TAU / 16;       // each stand covers 45 degrees, centred on its compass point
+      const blockWidth = (TAU / 8) / tier.perStand;          // angle covered by one block
+      for (let b = 0; b < tier.perStand; b++) {
+        const from = standStart + b * blockWidth + AISLE_GAP;      // leave a stair gap at both ends
+        const span = blockWidth - 2 * AISLE_GAP;
+        const mid = from + span / 2;
+        // distance covered per radian of angle at the middle of this block, then how many seats fit
+        const metresPerRadian = Math.hypot(rx * Math.sin(mid), rz * Math.cos(mid));
+        const count = Math.floor(span * metresPerRadian / SEAT_SPACING);
+        for (let q = 0; q < count; q++) {
+          const a = from + (q + 0.5) * span / count;               // angle of this seat
+          const x = rx * Math.cos(a), z = rz * Math.sin(a);
+          // yaw = which way the seat faces: towards the middle of the pitch
+          seats.push({ x, y, z, yaw: Math.atan2(-x, -z), tier: tierIndex, stand, row, num: ++seatNumber });
+        }
+      }
+    }
+  }
+});
+const SEAT_COUNT = seats.length;
+
+// ---- 9b. the shape of one seat: a cushion, a back and a small base (3 boxes joined into one shape)
+function makeSeatShape() {
+  const cushion = new THREE.BoxGeometry(0.42, 0.06, 0.42); cushion.translate(0, 0.42, 0.03);
+  const back    = new THREE.BoxGeometry(0.42, 0.48, 0.07); back.rotateX(-0.13); back.translate(0, 0.66, -0.21);
+  const base    = new THREE.BoxGeometry(0.32, 0.40, 0.28); base.translate(0, 0.2, 0.02);
+  const pos = [], nor = [];
+  [cushion, back, base].forEach(part => {
+    const flat = part.toNonIndexed();                 // easier to merge when every triangle has its own points
+    pos.push(...flat.attributes.position.array);
+    nor.push(...flat.attributes.normal.array);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  return geo;
+}
+
+// ---- 9c. draw all seats at once. InstancedMesh = one shape copied thousands of times (very fast)
+const seatMesh = new THREE.InstancedMesh(makeSeatShape(), new THREE.MeshLambertMaterial(), SEAT_COUNT);
+seatMesh.frustumCulled = false;   // never skip drawing it, even if the centre is off-screen
+
+// ---- 9d. an invisible copy of the seats used only for clicking ("picking").
+// Every seat gets its own flat colour that secretly stores its number. When you click, we draw
+// this hidden picture, read the colour under the mouse and so know which seat you clicked.
+const pickGeometry = new THREE.BoxGeometry(0.5, 1.0, 0.5); pickGeometry.translate(0, 0.5, 0);
+const pickColors = new THREE.InstancedBufferAttribute(new Float32Array(SEAT_COUNT * 3), 3);
+pickGeometry.setAttribute("pickColor", pickColors);
+const pickMesh = new THREE.InstancedMesh(pickGeometry, new THREE.ShaderMaterial({
+  // tiny GPU programs: the first places the box, the second paints it with its secret colour
+  vertexShader: "attribute vec3 pickColor; varying vec3 vP;" +
+                "void main(){ vP = pickColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }",
+  fragmentShader: "varying vec3 vP; void main(){ gl_FragColor = vec4(vP, 1.0); }"
+}), SEAT_COUNT);
+pickMesh.frustumCulled = false;
+
+// ---- 9e. place and colour every seat
+const seatColors = new Float32Array(SEAT_COUNT * 3);    // remembers each seat's own colour (to undo the highlight)
+{
+  const helper = new THREE.Object3D();                  // a stand-in used to build each seat's position matrix
+  const color = new THREE.Color();
+  seats.forEach((s, i) => {
+    helper.position.set(s.x, s.y, s.z);
+    helper.rotation.set(0, s.yaw, 0);
+    helper.updateMatrix();
+    seatMesh.setMatrixAt(i, helper.matrix);
+    pickMesh.setMatrixAt(i, helper.matrix);
+
+    // colours like the photo: orange seats with a yellow band (2 rows low down, 1 row up high)
+    const yellow = (s.tier === 0 && (s.row === 9 || s.row === 10)) || (s.tier === 1 && s.row === 6);
+    color.setHex(yellow ? 0xf6c11f : (s.stand % 2 ? 0xe0561a : 0xe8681b));
+    seatMesh.setColorAt(i, color);
+    seatColors.set([color.r, color.g, color.b], i * 3);
+
+    // secret picking colour = seat number + 1 (0 means "nothing here") split over red, green and blue
+    const id = i + 1;
+    pickColors.setXYZ(i, ((id >> 16) & 255) / 255, ((id >> 8) & 255) / 255, (id & 255) / 255);
+  });
+  seatMesh.instanceMatrix.needsUpdate = true;   // tell the graphics card the data changed
+  pickMesh.instanceMatrix.needsUpdate = true;
+  seatMesh.instanceColor.needsUpdate = true;
+}
+scene.add(seatMesh);
+
+// ---- 9f. the hidden picking picture: seats in secret colours, concrete in black
+const pickScene = new THREE.Scene();
+pickScene.background = new THREE.Color(0x000000);
+pickScene.add(pickMesh);
+const black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
+solids.forEach(m => pickScene.add(new THREE.Mesh(m.geometry, black)));   // walls hide the seats behind them
+const pickTarget = new THREE.WebGLRenderTarget(15, 15);                 // a tiny 15 x 15 pixel hidden screen
+const pickPixels = new Uint8Array(15 * 15 * 4);                         // where we read its colours back
+
+// pickSeat(mouseX, mouseY): returns the number of the seat under the mouse, or -1 for none.
+// It looks at a small 15 x 15 pixel square so you do not have to hit a tiny seat exactly.
+function pickSeat(mx, my) {
+  const dpr = renderer.getPixelRatio(), R = 7;                          // R = 7 pixels around the mouse
+  camera.setViewOffset(canvas.width, canvas.height, Math.floor(mx * dpr) - R, Math.floor(my * dpr) - R, 15, 15);
+  renderer.setRenderTarget(pickTarget);                                 // draw into the hidden screen
+  renderer.render(pickScene, camera);
+  renderer.setRenderTarget(null);                                       // back to the real screen
+  camera.clearViewOffset();
+  renderer.readRenderTargetPixels(pickTarget, 0, 0, 15, 15, pickPixels);
+  let best = -1, bestDistance = 1e9;
+  for (let y = 0; y < 15; y++) {
+    for (let x = 0; x < 15; x++) {
+      const o = (y * 15 + x) * 4;
+      const id = (pickPixels[o] << 16) | (pickPixels[o + 1] << 8) | pickPixels[o + 2];   // colour back to number
+      const d = (x - R) * (x - R) + (y - R) * (y - R);                                   // distance from the mouse
+      if (id > 0 && d < bestDistance) { bestDistance = d; best = id - 1; }               // keep the nearest seat
+    }
+  }
+  return best;
+}
+
+/* =====================================================================
+   10. LOCKING A SEAT AND THE VIEW FROM IT
+   ===================================================================== */
+
+const tag = document.getElementById("tag");           // the label at the bottom
+const backButton = document.getElementById("back");   // the "Back to stadium" button
+backButton.onclick = () => unlockSeat();
+
+let lockedSeat = -1;      // number of the locked seat, -1 = none
+let seatMode = false;     // true while we look from inside a seat
+let flight = null;        // the camera flight into the seat: { t: 0..1, from position, from turn, to position }
+let look = { yaw: 0, pitch: -0.12, base: 0 };   // where the spectator looks (left/right, up/down) and the starting direction
+let fov = 62;             // field of view in the seat (changes when you scroll)
+
+// lockSeat: highlight the seat in cyan, show its label and fly the camera into it
+function lockSeat(i) {
+  const s = seats[i];
+  lockedSeat = i;
+  seatMesh.setColorAt(i, new THREE.Color(0x00e0ff));  // cyan = locked
+  seatMesh.instanceColor.needsUpdate = true;
+
+  tag.innerHTML = "<b>Stand " + (s.stand + 1) + " &middot; " + STANDS[s.stand] + "</b> &middot; " + TIERS[s.tier].name +
+                  " &middot; Row " + String.fromCharCode(65 + s.row) + " &middot; Seat " + s.num +
+                  "<span>drag to look around, scroll to zoom</span>";
+  tag.style.display = "block";
+  backButton.style.display = "block";
+
+  camera.rotation.order = "YXZ";                       // turn left/right first, then up/down (natural head movement)
+  look.base = s.yaw; look.yaw = 0; look.pitch = -0.12; // start by looking at the pitch, slightly down
+  fov = 62;
+  flight = { t: 0, fromPos: camera.position.clone(), fromTurn: camera.quaternion.clone(),
+             toPos: new THREE.Vector3(s.x, s.y + 1.15, s.z) };   // 1.15 m up = eye height when seated
+  seatMode = true;
+  autoSpin = false;
+}
+
+// unlockSeat: give the seat its colour back and return to the normal orbit view
+function unlockSeat() {
+  if (lockedSeat >= 0) {
+    seatMesh.setColorAt(lockedSeat, new THREE.Color(seatColors[lockedSeat * 3], seatColors[lockedSeat * 3 + 1], seatColors[lockedSeat * 3 + 2]));
+    seatMesh.instanceColor.needsUpdate = true;
+  }
+  lockedSeat = -1; seatMode = false; flight = null;
+  tag.style.display = "none"; backButton.style.display = "none";
+  camera.fov = 48; camera.updateProjectionMatrix(); camera.rotation.set(0, 0, 0);
+  orbit.theta = goal.theta = Math.atan2(camera.position.z, camera.position.x);   // continue from where we are
+  orbit.phi = goal.phi = 1.0; orbit.r = goal.r = 330;
+}
+
+/* =====================================================================
+   11. CAMERA, MOUSE AND THE ANIMATION LOOP
+   ===================================================================== */
+
+// The outside view is an "orbit": the camera sits on a ball around the stadium and always looks at its middle.
+//   theta : angle round the stadium     phi : angle from straight up (0) to the horizon (1.57)
+//   r     : distance from the middle
+// "orbit" is what is shown now; "goal" is where the mouse wants it. Each frame orbit glides towards goal (smooth).
+const orbit = { theta: Math.PI / 2, phi: 1.0, r: 330 };
+const goal  = { theta: Math.PI / 2, phi: 1.0, r: 330 };
+let autoSpin = true;      // slowly turns until you touch the screen for the first time
+
+let pressed = false;      // is the mouse button down?
+let lastX = 0, lastY = 0; // mouse position in the previous move event
+let movedPixels = 0;      // how far the mouse moved since pressing (to tell a click from a drag)
+
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId);      // keep getting mouse events even if it leaves the canvas
+  pressed = true; movedPixels = 0; autoSpin = false;
+  lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add("drag");
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (!pressed) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  movedPixels += Math.abs(dx) + Math.abs(dy);
+  if (seatMode) {                              // inside a seat: turn the head
+    look.yaw   = Math.max(-1.7, Math.min(1.7, look.yaw + dx * 0.004));
+    look.pitch = Math.max(-1.0, Math.min(0.9, look.pitch + dy * 0.004));
+  } else {                                     // outside: turn round the stadium
+    goal.theta -= dx * 0.005;
+    goal.phi = Math.max(0.12, Math.min(1.5, goal.phi - dy * 0.004));
+  }
+});
+
+canvas.addEventListener("pointerup", e => {
+  canvas.classList.remove("drag");
+  // a press that hardly moved is a click: lock the seat under the mouse
+  if (pressed && movedPixels < 6 && !seatMode) {
+    const i = pickSeat(e.clientX, e.clientY);
+    if (i >= 0) lockSeat(i);
+  }
+  pressed = false;
+});
+canvas.addEventListener("pointercancel", () => { pressed = false; canvas.classList.remove("drag"); });
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); autoSpin = false;
+  if (seatMode) fov = Math.max(28, Math.min(85, fov + e.deltaY * 0.04));          // zoom = narrower view
+  else goal.r = Math.max(40, Math.min(700, goal.r * (1 + e.deltaY * 0.0012)));    // zoom = come closer
+}, { passive: false });
+
+addEventListener("keydown", e => { if (e.key === "Escape" && seatMode) unlockSeat(); });
+
+addEventListener("resize", () => {              // keep the picture right when the window changes size
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// the animation loop: runs about 60 times a second, moves the camera a little and draws one picture
+let lastTime = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);                           // ask the browser to call us again for the next picture
+  const dt = Math.min(0.05, (now - lastTime) / 1000);     // seconds since the last picture (max 0.05)
+  lastTime = now;
+
+  if (seatMode) {
+    // where the spectator is looking right now (up/down = pitch, left/right = base direction + yaw)
+    const lookTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(look.pitch, look.base + Math.PI + look.yaw, 0, "YXZ"));
+    if (flight.t < 1) {
+      // fly in over 1.6 seconds, easing in and out, rising 25 m on the way so it looks like a swoop
+      flight.t = Math.min(1, flight.t + dt / 1.6);
+      const e = flight.t * flight.t * (3 - 2 * flight.t);
+      camera.position.lerpVectors(flight.fromPos, flight.toPos, e);
+      camera.position.y += Math.sin(e * Math.PI) * 25;
+      camera.quaternion.copy(flight.fromTurn).slerp(lookTurn, e);
+    } else {
+      camera.position.copy(flight.toPos);                 // arrived: sit still, only the head turns
+      camera.quaternion.copy(lookTurn);
+    }
+    camera.fov = fov; camera.updateProjectionMatrix();
+  } else {
+    if (autoSpin) goal.theta += dt * 0.12;                // gentle slow turn at the start
+    const k = Math.min(1, dt * 5);                        // how fast we glide towards the goal
+    let d = goal.theta - orbit.theta;
+    d = Math.atan2(Math.sin(d), Math.cos(d));             // take the short way round the circle
+    orbit.theta += d * k;
+    orbit.phi += (goal.phi - orbit.phi) * k;
+    orbit.r   += (goal.r   - orbit.r)   * k;
+    // turn (theta, phi, r) into an x, y, z position and look at the middle of the stadium
+    const sp = Math.sin(orbit.phi);
+    camera.position.set(orbit.r * sp * Math.cos(orbit.theta), 8 + orbit.r * Math.cos(orbit.phi), orbit.r * sp * Math.sin(orbit.theta));
+    camera.lookAt(0, 8, 0);
+  }
+  renderer.render(scene, camera);                         // draw the picture
+}
+requestAnimationFrame(frame);                             // start the loop
+</script>
+</body>
+</html>
