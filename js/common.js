@@ -11,7 +11,7 @@ document.getElementById("header").innerHTML = `
     <div class="header-top">
       <a class="logo" href="index.html">VISTARA<span>See the game from the right seat</span></a>
       <div class="search">
-        <input id="search-box" type="text" placeholder="Club, fixture or ground">
+        <input id="search-box" type="search" placeholder="Club, fixture or ground">
         <button onclick="searchFixtures()">Search</button>
       </div>
       <a class="btn btn-light btn-small" href="track.html">Find my order</a>

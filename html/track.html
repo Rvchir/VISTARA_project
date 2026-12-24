@@ -26,11 +26,11 @@
         <div class="form-row">
           <div class="field">
             <label for="ord">Order number</label>
-            <input id="ord" type="text" placeholder="VST-0000-000">
+            <input id="ord" type="text" required maxlength="12" pattern="[Vv][Ss][Tt]-[0-9]{4}-[0-9]{3}" title="Enter the order number like VST-1234-567" placeholder="VST-0000-000">
           </div>
           <div class="field">
             <label for="oem">Email on the order</label>
-            <input id="oem" type="text" placeholder="you@example.com">
+            <input id="oem" type="email" required pattern="[^@\s]+@[^@\s]+\.[A-Za-z]{2,}" title="Enter an email like name@example.com" placeholder="you@example.com">
           </div>
         </div>
         <button class="btn btn-gold" onclick="findOrder()">Show my order</button>

@@ -77,8 +77,9 @@ function setReminder() {
   const email = input.value;
   const message = document.getElementById("reminder-msg");
 
-  if (email === "" || !input.checkValidity()) {
-    message.textContent = "Please type a real email address.";
+  if (!input.checkValidity()) {
+    message.textContent = "";
+    alert(input.title);
   } else {
     message.textContent = "Done. We will email " + email + " when new fixtures go on sale.";
   }

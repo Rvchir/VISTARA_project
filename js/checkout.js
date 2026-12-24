@@ -31,21 +31,24 @@ function pay() {
   const first = document.getElementById("fn").value;
   const last = document.getElementById("ln").value;
   const email = document.getElementById("em").value;
-  const error = document.getElementById("error");
 
-  if (first === "" || last === "") {
-    error.textContent = "Please type your first and last name.";
-    return;
-  }
-  if (email.indexOf("@") === -1) {
-    error.textContent = "Please type a real email address.";
-    return;
-  }
-  if (!document.getElementById("terms").checked) {
-    error.textContent = "Please accept the ticket terms.";
-    return;
+  // every box has its rule in checkout.html; show the message of the first wrong one
+  const ids = ["fn", "ln", "em", "ph", "card", "exp", "cvc", "terms"];
+  for (let i = 0; i < ids.length; i++) {
+    const box = document.getElementById(ids[i]);
+    if (!box.checkValidity()) {
+      alert(box.title);
+      box.focus();
+      return;
+    }
   }
 
+  // the card must not be expired: it works until the end of its month
+  const [month, year] = document.getElementById("exp").value.split("/").map(Number);
+  if (new Date(2000 + year, month) <= new Date()) {
+    alert("This card has expired.");
+    return;
+  }
   // make an order number like VST-4471-092
   const orderNo = "VST-" + Math.floor(1000 + Math.random() * 9000) + "-" + Math.floor(100 + Math.random() * 900);
 
