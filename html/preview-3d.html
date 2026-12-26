@@ -1,745 +1,933 @@
 <!doctype html>
-<!-- =====================================================================
-     VISTARA stadium - 3D preview (one single file, no other files needed)
+<!-- =====================================================================================
+  VISTARA STADIUM - ADVANCED 3D EDITION           (one file; needs internet for the 3D library)
 
-     WHAT THIS PAGE DOES
-       1. Draws a football stadium in 3D (2 tiers of seats, running track,
-          pitch, glass roof) with a real-looking surrounding: sky, grass,
-          ring road, car parks, trees and small buildings.
-       2. Drag the mouse to rotate round it, scroll to zoom.
-       3. Click any seat: the camera flies into that seat and you see the
-          pitch exactly as a spectator would. Drag to look around, scroll
-          to zoom, press "Back to stadium" (or Esc) to return.
-       Every seat is free. There is no booking here, it is only a preview.
-
-     HOW IT IS BUILT
-       The 3D drawing is done by the free library Three.js (loaded below).
-       The code is in 11 numbered parts, from top to bottom.
-     ===================================================================== -->
+  RENDERING TECHNIQUES USED, AND WHERE TO FIND THEM IN THE CODE
+    Procedural modelling ... part 3 (one plan curve + cross-sections build the whole stadium)
+    PBR materials .......... part 2 (roughness / metalness / clearcoat, detail made in shaders)
+    Instancing ............. parts 5, 6, 8 (seats, fans, trees, cars, buildings, steel)
+    Global illumination .... part 9  (light probe: the stadium is photographed in 360 degrees
+                             and that picture lights it again, two bounces) + screen-space AO
+    Physical sky ........... part 9  (Preetham scattering model + clouds + stars)
+    Volumetric fog ......... part 10 (ray-marched, shadowed by the roof = real light shafts)
+    Particle systems ....... part 7  (confetti, fireworks, smoke, rain, floating dust)
+    Camera path ............ part 12 (spline tour, spline flight into any seat)
+  ===================================================================================== -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<!-- makes the page fit phone screens properly -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VISTARA stadium - 3D preview</title>
-
-<!-- the two fonts used on every other VISTARA page -->
+<title>VISTARA stadium - advanced 3D</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Spline+Sans:wght@400;500;600&display=swap">
-
 <style>
-  /* the page has no scrollbars: the 3D canvas fills the whole window */
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0D2A20;
-               font-family: "Spline Sans", Arial, sans-serif; }
+/* ---- theme colours: the same green and yellow as every VISTARA page ---- */
+:root { --green:#0D2A20; --deep:#06170F; --yellow:#F5B93F; --text:#F2F5EF; --soft:#A9BBB0; --line:rgba(255,255,255,.12);
+        --panel:rgba(9,30,22,.88); }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; overflow:hidden; background:var(--deep); color:var(--text); font:14px/1.45 "Spline Sans",Arial,sans-serif; }
+#c { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+#c.drag { cursor:grabbing; } #c.point { cursor:pointer; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; border:0; background:none; }
+button:focus-visible,input:focus-visible { outline:2px solid var(--yellow); outline-offset:2px; }
+h1,h2,h3,b,.logo { font-family:Archivo,Arial,sans-serif; }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+.yel { background:var(--yellow); color:var(--green); font:700 14px Archivo,Arial,sans-serif; border-radius:8px; padding:11px 16px; }
+.yel:hover { background:#ffcb61; } .yel:disabled { background:#56675e; color:#c5cfc9; cursor:not-allowed; }
+.out { border:1px solid rgba(255,255,255,.28); border-radius:8px; padding:10px 16px; font:700 14px Archivo,Arial,sans-serif; }
+.out:hover { border-color:var(--yellow); color:var(--yellow); }
+svg.i { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; display:block; }
 
-  /* the canvas is the 3D picture; "touch-action: none" lets fingers drag it */
-  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
-  canvas.drag { cursor: grabbing; }   /* class added while the mouse is held down */
+/* loader */
+#loader { position:fixed; inset:0; z-index:50; background:var(--deep); display:grid; place-content:center; text-align:center; gap:16px; transition:opacity .8s; }
+#loader.off { opacity:0; pointer-events:none; }
+.logo { font-weight:800; letter-spacing:.14em; font-size:19px; } #loader .logo { font-size:38px; }
+#bar { width:260px; height:4px; border-radius:4px; background:#1c4132; overflow:hidden; margin:auto; } #bar i { display:block; height:100%; width:4%; background:var(--yellow); transition:width .3s; }
+#ltext { color:var(--soft); max-width:360px; }
 
-  /* "Back to stadium" button: VISTARA yellow with dark green text (hidden until a seat is locked) */
-  #back { position: fixed; left: 18px; top: 72px; display: none; padding: 10px 20px;
-          border: 0; border-radius: 8px; background: #F5B93F; color: #0D2A20;
-          font-family: Archivo, Arial, sans-serif; font-weight: 700; font-size: 15px; cursor: pointer; }
-  #back:hover { background: #ffc95c; }
+/* top bar */
+#top { position:fixed; left:16px; right:16px; top:14px; display:flex; align-items:center; gap:14px; padding:9px 12px 9px 18px; z-index:5; }
+#score { margin-left:6px; padding-left:16px; border-left:1px solid var(--line); color:var(--soft); white-space:nowrap; } #score b { color:var(--text); font-size:15px; }
+#search { margin-left:auto; position:relative; width:290px; }
+#q { width:100%; padding:9px 13px; background:rgba(255,255,255,.07); border:1px solid var(--line); border-radius:8px; } #q::placeholder { color:var(--soft); }
+#res { position:absolute; top:46px; left:0; right:0; padding:6px; display:none; max-height:300px; overflow:auto; background:#0b261c; } #res.on { display:block; }
+#res button { display:block; width:100%; text-align:left; padding:8px 10px; border-radius:7px; } #res button:hover { background:rgba(245,185,63,.16); } #res small { color:var(--soft); display:block; }
 
-  /* "Back to explore" link: always visible, returns to the explore page */
-  #explore { position: fixed; left: 18px; top: 18px; padding: 10px 20px; border-radius: 8px;
-             background: #F5B93F; color: #0D2A20; text-decoration: none;
-             font-family: Archivo, Arial, sans-serif; font-weight: 700; font-size: 15px; }
-  #explore:hover { background: #ffc95c; }
+/* left rail */
+#rail { position:fixed; left:16px; top:50%; transform:translateY(-50%); padding:6px; display:grid; gap:4px; z-index:5; }
+#rail button { width:62px; padding:9px 0 7px; border-radius:8px; color:var(--soft); display:grid; justify-items:center; gap:4px; font-size:11px; }
+#rail button:hover { color:var(--text); } #rail button.on { background:var(--yellow); color:var(--green); font-weight:600; }
 
-  /* seat label at the bottom: dark green box with a yellow left edge (hidden until a seat is locked) */
-  #tag { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: none;
-         padding: 12px 20px; border-radius: 8px; border-left: 5px solid #F5B93F;
-         background: #0D2A20; color: #fff; font-size: 14px; white-space: nowrap;
-         box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
-  #tag b { color: #F5B93F; font-family: Archivo, Arial, sans-serif; }   /* stand name in yellow */
-  #tag span { color: #b9c8bd; margin-left: 8px; }                       /* small hint text */
+/* seat card (right) */
+#card { position:fixed; right:16px; top:84px; width:292px; padding:14px; z-index:4; }
+#map { width:100%; height:166px; display:block; border-radius:8px; background:#0a2219; cursor:pointer; }
+#card h1 { font-size:21px; margin:11px 0 1px; } #card .sub { color:var(--soft); }
+.three { display:grid; grid-template-columns:1fr 1fr 1.35fr; margin:12px 0; border:1px solid var(--line); border-radius:8px; }
+.three div { padding:7px 10px; } .three div+div { border-left:1px solid var(--line); } .three span { display:block; font-size:12px; color:var(--soft); } .three b { font-size:17px; }
+.meter { height:6px; background:rgba(255,255,255,.12); border-radius:6px; overflow:hidden; margin:6px 0 10px; } .meter i { display:block; height:100%; background:var(--yellow); transition:width .5s; }
+.row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+#why { color:var(--soft); font-size:13px; margin:0 0 12px; }
+#card .acts { display:grid; gap:8px; }
+#fav { position:absolute; right:22px; top:22px; width:34px; height:34px; border-radius:50%; background:rgba(6,23,15,.75); display:grid; place-items:center; } #fav.on svg { fill:var(--yellow); stroke:var(--yellow); }
+
+/* bottom dock */
+#dock { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); display:flex; align-items:center; gap:3px; padding:6px; z-index:5; }
+#dock button { min-width:38px; height:38px; padding:0 9px; border-radius:8px; display:flex; gap:7px; align-items:center; justify-content:center; white-space:nowrap; }
+#dock button:hover { background:rgba(255,255,255,.1); } #dock button.on { color:var(--yellow); }
+#dock .sep { width:1px; height:22px; background:var(--line); margin:0 5px; }
+#time { width:128px; accent-color:var(--yellow); } #clock { width:46px; text-align:center; font-variant-numeric:tabular-nums; }
+
+/* sheets (Seats, Gallery, Info) */
+.sheet { position:fixed; left:98px; top:84px; bottom:84px; width:340px; padding:18px; overflow:auto; z-index:6; display:none; } .sheet.on { display:block; }
+.sheet h2 { margin:0 0 4px; font-size:21px; } .sheet h3 { font-size:15px; margin:20px 0 8px; } .sheet p { color:var(--soft); margin:0 0 12px; }
+.tabs { display:flex; gap:5px; margin:0 0 12px; } .tabs button { flex:1; padding:8px 4px; border:1px solid var(--line); border-radius:8px; } .tabs button.on { border-color:var(--yellow); color:var(--yellow); }
+#blocks { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:12px; }
+#blocks button { padding:7px 0; border-radius:7px; background:rgba(255,255,255,.07); } #blocks button:hover { background:rgba(245,185,63,.25); } #blocks small { display:block; color:var(--soft); font-size:12px; }
+.kv { width:100%; border-collapse:collapse; } .kv td { padding:7px 0; border-bottom:1px solid var(--line); vertical-align:top; } .kv td:last-child { text-align:right; } .kv.tech td:last-child { text-align:left; padding-left:12px; color:var(--soft); }
+#shots button { display:block; width:100%; margin-bottom:10px; text-align:left; } #shots img { width:100%; border-radius:8px; display:block; margin-bottom:5px; }
+
+/* seat view bar, tip, toast, letterbox, modal */
+#seatbar { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); display:none; align-items:center; gap:10px; padding:9px 9px 9px 18px; z-index:7; white-space:nowrap; } #seatbar b { color:var(--yellow); }
+#tip { position:fixed; padding:8px 12px; z-index:8; pointer-events:none; display:none; white-space:nowrap; } #tip span { color:var(--soft); display:block; }
+#toast { position:fixed; left:50%; top:92px; transform:translate(-50%,-12px); padding:10px 18px; z-index:40; opacity:0; transition:.3s; pointer-events:none; } #toast.on { opacity:1; transform:translate(-50%,0); }
+.lb { position:fixed; left:0; right:0; height:0; background:#000; z-index:9; transition:height .8s; } #lb1 { top:0; } #lb2 { bottom:0; } .tour .lb { height:9vh; }
+#cap { position:fixed; left:0; right:0; bottom:calc(9vh + 18px); text-align:center; font:700 22px Archivo,Arial,sans-serif; z-index:10; opacity:0; transition:opacity .6s; text-shadow:0 2px 14px rgba(0,0,0,.7); pointer-events:none; } .tour #cap { opacity:1; }
+#endtour { position:fixed; right:18px; bottom:2vh; z-index:11; display:none; } .tour #endtour { display:block; }
+.tour #top,.tour #rail,.tour #card,.tour #dock,.tour .sheet,.seat #rail,.seat #card,.seat #dock,.seat .sheet,.clean .ui { display:none !important; } .seat #seatbar { display:flex; }
+#modal { position:fixed; inset:0; background:rgba(3,12,8,.72); display:none; place-items:center; z-index:30; padding:16px; } #modal.on { display:grid; }
+#modal form { width:min(420px,100%); padding:22px; background:#0d2a20; } #modal h2 { margin:0 0 4px; } #modal label { display:block; margin:12px 0 4px; } #modal input { width:100%; padding:10px 12px; background:rgba(255,255,255,.07); border:1px solid var(--line); border-radius:8px; }
+#modal .row { margin-top:18px; } #modal .row button { flex:1; } .note { color:var(--soft); font-size:13px; margin:12px 0 0; }
+@media (max-width:980px) { #score,#dock .wide { display:none; } }
+@media (max-width:760px) {
+  #search { width:auto; flex:1; } #top .logo { font-size:15px; }
+  #rail { top:auto; bottom:70px; left:12px; right:12px; transform:none; grid-auto-flow:column; justify-content:space-around; } #rail button { width:auto; padding:6px 12px; }
+  #card { top:auto; bottom:140px; left:12px; right:12px; width:auto; } #map,#why { display:none; } #fav { display:none; } #card .acts { grid-template-columns:1fr 1fr; } #card h1 { margin-top:0; }
+  .sheet { left:12px; right:12px; width:auto; bottom:140px; z-index:7; } #dock { max-width:calc(100vw - 20px); overflow:auto; bottom:10px; } #time { width:84px; }
+  #seatbar { flex-wrap:wrap; justify-content:center; white-space:normal; width:calc(100vw - 24px); padding:12px; }
+}
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
+<canvas id="c" aria-label="3D stadium. Drag to rotate, click a free seat to select it."></canvas>
+<div id="loader"><div class="logo">VISTARA</div><div id="bar"><i></i></div><div id="ltext">Loading the 3D library</div></div>
 
-<canvas id="c"></canvas>                                   <!-- the 3D picture is drawn here -->
-<a id="explore" href="explore.html">&larr; Back to explore</a>
-<button id="back">&larr; Back to stadium</button>          <!-- leaves the seat view -->
-<div id="tag"></div>                                       <!-- shows stand / row / seat of the locked seat -->
+<header id="top" class="panel ui"><a class="out" href="explore.html" style="color:inherit;text-decoration:none;white-space:nowrap">&larr; Back to explore</a><div class="logo">VISTARA</div><div id="score"></div>
+  <div id="search"><input id="q" autocomplete="off" aria-label="Search seats" placeholder="Try 102 G 12, or upper south"><div id="res" class="panel"></div></div></header>
 
-<!-- Three.js: the 3D library (version r128) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<nav id="rail" class="panel ui"></nav>
 
-<script>
-"use strict";   // makes JavaScript report silly mistakes (like misspelled variables) instead of ignoring them
+<aside id="card" class="panel ui" aria-label="Selected seat">
+  <canvas id="map" width="528" height="332" aria-label="Stadium plan. Click a stand to jump to it."></canvas>
+  <button id="fav" aria-label="Save to favourites"></button>
+  <h1 id="sTitle"></h1><div class="sub" id="sSub"></div>
+  <div class="three"><div><span>Row</span><b id="sRow"></b></div><div><span>Seat</span><b id="sSeat"></b></div><div><span>Price</span><b id="sPrice"></b></div></div>
+  <div class="row"><span id="sWord"></span><b id="sScore"></b></div><div class="meter"><i id="sBar"></i></div>
+  <p id="why"></p>
+  <div class="acts"><button class="yel" id="goSeat">View from this seat</button><button class="out" id="book1">Book this seat</button></div>
+</aside>
 
-/* =====================================================================
-   1. SETTINGS - numbers you can change to reshape the stadium
-   ===================================================================== */
+<section id="sh-seats" class="sheet panel ui"><h2>Find a seat</h2><p>Pick a block to jump to its best free seat.</p>
+  <div class="tabs" id="tierTabs"><button class="on" data-t="0">Lower tier</button><button data-t="1">Upper tier</button></div>
+  <div id="blocks"></div><button class="yel" id="best" style="width:100%">Best free seat in the stadium</button>
+  <h3>Colour the seats by</h3><div class="tabs" id="paint"><button class="on" data-p="real">Real</button><button data-p="free">Free</button><button data-p="view">View</button><button data-p="price">Price</button></div>
+  <p id="paintNote">The real seat colours.</p><h3>Favourites</h3><div id="favs"></div></section>
+<section id="sh-gallery" class="sheet panel ui"><h2>Seat view gallery</h2><p id="gNote">Views you open are saved here while the page is open.</p><div id="shots"></div></section>
+<section id="sh-info" class="sheet panel ui"><h2>Stadium information</h2><div id="info"></div></section>
 
-const TAU = Math.PI * 2;            // a full circle in radians (360 degrees)
+<div id="dock" class="panel ui" role="toolbar" aria-label="View controls"></div>
+<div id="seatbar" class="panel"><span id="seatline"></span><button class="out" id="leave">Back to stadium</button><button class="yel" id="book2">Book this seat</button></div>
+<div id="tip" class="panel"></div><div id="toast" class="panel" role="status"></div>
+<div class="lb" id="lb1"></div><div class="lb" id="lb2"></div><div id="cap"></div><button id="endtour" class="out">End tour</button>
 
-// The 8 stands. Stand 1 is East (right side on the first screen) and the numbers go round the bowl.
-const STANDS = ["East", "South-East", "South", "South-West", "West", "North-West", "North", "North-East"];
+<div id="modal"><form class="panel"><h2>Book this seat</h2><div id="mSeat"></div>
+  <label for="mName">Full name</label><input id="mName" required autocomplete="name">
+  <label for="mMail">Email</label><input id="mMail" type="email" required autocomplete="email">
+  <label for="mTel">Phone (10 digits)</label><input id="mTel" required pattern="[0-9]{10}" inputmode="numeric" autocomplete="tel">
+  <div class="row"><button type="button" class="out" id="mNo">Cancel</button><button class="yel" id="mYes">Get demo ticket</button></div>
+  <p class="note">This is a college project demo. No payment is taken and the ticket is not valid for entry.</p></form></div>
 
-// The two tiers of seats, exactly 2 like the photo.
-//   rx, rz    : size of the first row (half-width across x, half-length along z), in metres
-//   rows      : how many rows of seats
-//   y         : height of the first row above the ground
-//   dr        : how far each next row steps outwards
-//   dy        : how much each next row steps upwards (this makes the slope)
-//   perStand  : how many seat blocks each of the 8 stands is split into (stairs go between blocks)
-const TIERS = [
-  { name: "Lower tier", rows: 16, rx: 51.5, rz: 73.5, y: 1.6,  dr: 0.95, dy: 0.5,  perStand: 3 },
-  { name: "Upper tier", rows: 14, rx: 74,   rz: 96,   y: 15.0, dr: 0.85, dy: 0.62, perStand: 2 }
-];
-// work out the outer edge and the floor heights of each tier (used to build the concrete)
-TIERS.forEach(t => {
-  t.rxTop = t.rx + t.rows * t.dr;           // outer x radius of the last row
-  t.rzTop = t.rz + t.rows * t.dr;           // outer z radius of the last row
-  t.yTop  = t.y + t.rows * t.dy;            // height of the last row
-});
+<script>/* if the 3D library cannot load (no internet), say so instead of waiting for ever */
+window.addEventListener("error", e => { const l = document.getElementById("ltext"); if (l && !window.READY) l.textContent = "The 3D view could not start. Check the internet connection and use an up-to-date Chrome, Edge or Safari. " + (e.message || ""); }, true);
+</script>
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { Sky } from "three/addons/objects/Sky.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
-const SEAT_SPACING = 0.62;   // metres between seat centres along a row
-const AISLE_GAP = 0.022;     // empty angle (radians) left on each side of a block = the stairs
+/* =====================================================================================
+   PART 1 - BASICS: small helpers, renderer, scene, shared shader values
+   ===================================================================================== */
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, { cos, sin, abs, min, max, floor, sqrt, PI } = Math;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp = (x, a, b) => min(b, max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const params = new URLSearchParams(location.search);
 
-/* =====================================================================
-   2. RENDERER, SCENE, CAMERA, LIGHTS, SKY
-   ===================================================================== */
+// random numbers that are the same on every visit, so the stadium never changes between visits
+let seed = 20261226;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pick = list => list[floor(rnd() * list.length)];
+// shows a loading step and lets the browser draw it before the next heavy job
+const step = (text, pct) => { $("ltext").textContent = text; $("bar").firstChild.style.width = pct + "%"; return new Promise(r => setTimeout(r, 15)); };
 
-const canvas = document.getElementById("c");
-
-// the renderer turns the 3D world into pixels on the canvas
-const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));   // sharp on retina screens, but not too heavy
-renderer.setSize(innerWidth, innerHeight);
-renderer.outputEncoding = THREE.sRGBEncoding;                   // correct colours
-
-// the scene holds every object. A light haze (fog) hides the far edge of the world, like real air
+const canvas = $("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;                 // the stadium does not move: redraw shadows only when the sun moves
+renderer.toneMapping = THREE.NoToneMapping;            // tone mapping is done by our own last pass (part 10)
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcfe0ee, 500, 1500);
+const camera = new THREE.PerspectiveCamera(46, 1, 0.4, 4000);
+const sun = new THREE.DirectionalLight(0xffffff, 4);
+scene.add(sun, sun.target);
 
-// the camera is our eye: 48 degrees wide, sees things between 0.5 m and 3000 m away
-const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.5, 3000);
+// values that many shaders share. Changing one here changes it everywhere
+const U = { time: { value: 0 }, wet: { value: 0 }, night: { value: 0 }, cheer: { value: 0 }, wave: { value: -9 }, crowdAO: { value: 1 } };
 
-// soft light from the sky (white) and the ground (green-grey) so nothing is pitch black
-scene.add(new THREE.HemisphereLight(0xffffff, 0x77806c, 0.55));
-// the sun: a strong light from one direction, which gives the shaded sides of walls
-const sun = new THREE.DirectionalLight(0xfff3dd, 0.55);
-sun.position.set(80, 160, 60);
-scene.add(sun);
+/* =====================================================================================
+   PART 2 - PBR MATERIALS. Three.js does the physically based lighting; the surface detail
+   (stains, grain, bumps, lines) is calculated in the shader, so no picture files are needed.
+   ===================================================================================== */
+const NOISE = /* glsl */`
+  float h31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+  float vno(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+    return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+               mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+1.),f.x),f.y),f.z); }
+  float fbm(vec3 p){ return vno(p)*.5+vno(p*2.03+7.)*.27+vno(p*4.1+3.)*.15+vno(p*8.3)*.08; }`;
+// the shape of the bowl, written for shaders: roughly how many metres a point is behind the pitch wall
+const BOWL = /* glsl */`
+  float bowlD(vec3 p){ return (pow(pow(abs(p.x)/51.,2.5)+pow(abs(p.z)/66.,2.5),.4)-1.)*56.; }`;
+const FRAG = NOISE + BOWL + /* glsl */`
+  uniform float uTime,uWet,uNight; varying vec3 vP; varying vec2 vM;
+  float ln(float x,float w){ float a=max(fwidth(x),1e-5); return (1.-smoothstep(w-a*.5,w+a*.8,abs(x)))*min(1.,.3+1.6*w/a); }          // thin line with soft edge
+  float per(float x,float w){ float f=abs(fract(x-.5)-.5),a=fwidth(x); return (1.-smoothstep(w-a*.5,w+a*.8,f))*min(1.,.25+1.6*w/a)*(1.-smoothstep(.25,.6,a)); } // repeating line
+  // how much sky a point under the roof or under the upper tier can see (used to dim the sky light there)
+  float skySeen(vec3 p){ float d=bowlD(p); if(d<-1.||d>60.||p.y>39.) return 1.;
+    float a=1.-.72*smoothstep(4.,36.,d); if(d<37.&&p.y<15.6) a*=1.-.8*smoothstep(14.,22.,d); if(d>36.5&&d<53.) a=.12; return a; }
+  vec3 bump(vec3 n,float h){ vec3 p=-vViewPosition,dx=dFdx(p),dy=dFdy(p),r1=cross(dy,n),r2=cross(n,dx); float det=dot(dx,r1);
+    return normalize(abs(det)*n-sign(det)*(dFdx(h)*r1+dFdy(h)*r2)); }
+  float near(float m){ return 1.-smoothstep(m*.4,m,length(vViewPosition)); }`;
 
-/* =====================================================================
-   3. SMALL HELPER FUNCTIONS used by every part below
-   ===================================================================== */
-
-// makeTexture: draws a picture with the normal 2D canvas commands and turns it into a 3D texture.
-//   w, h : size of the picture in pixels.   draw(ctx, w, h) : the function that paints it.
-function makeTexture(w, h, draw) {
-  const cv = document.createElement("canvas");   // a hidden canvas to paint on
-  cv.width = w; cv.height = h;
-  draw(cv.getContext("2d"), w, h);               // paint it
-  const tex = new THREE.CanvasTexture(cv);
-  tex.encoding = THREE.sRGBEncoding;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;  // allows the picture to repeat like tiles
-  return tex;
+const bowlMats = [];   // materials inside the bowl: they receive the light-probe picture (part 9)
+// pbr(): makes one material. "fx" holds small pieces of shader code put in at the right places
+function pbr(options, fx = {}) {
+  const Type = options.clearcoat || options.sheen ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  const m = new Type(options);
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { uTime: U.time, uWet: U.wet, uNight: U.night, uCheer: U.cheer, uWave: U.wave }, fx.uniforms || {});
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vP; varying vec2 vM; uniform float uTime,uCheer,uWave,uNight;" + NOISE + BOWL + (fx.vpars || ""))
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + (fx.vert || ""))
+      .replace("#include <project_vertex>", `#include <project_vertex>
+        vec4 wp0=vec4(transformed,1.);\n#ifdef USE_INSTANCING\n wp0=instanceMatrix*wp0;\n#endif\n vP=(modelMatrix*wp0).xyz; vM=uv;`);
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\n")
+      .replace("void main() {", FRAG + (fx.pars || "") + "\nvoid main() {")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n" + (fx.color || ""))
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n" + (fx.rough || "") +
+        (fx.dry ? "" : "\n float wetK=uWet*(bowlD(vP)>31.&&bowlD(vP)<77.&&vP.y<35.?.1:1.); roughnessFactor=mix(roughnessFactor," + (fx.wet || ".16") + ",wetK*.8); diffuseColor.rgb*=1.-.35*wetK;"))
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n" + (fx.normal || ""))
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (fx.glow || ""))
+      .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n float sk=skySeen(vP); reflectedLight.indirectDiffuse*=sk; reflectedLight.indirectSpecular*=sk;");
+  };
+  const key = JSON.stringify([fx.color, fx.rough, fx.normal, fx.glow, fx.vert, fx.pars, fx.dry]);
+  m.customProgramCacheKey = () => key;
+  if (fx.bowl) bowlMats.push(m);
+  return m;
 }
-
-// ringStrip: builds a band that follows an oval (ellipse) around the stadium.
-// It goes from the oval (rx1, rz1) at height y1 to the oval (rx2, rz2) at height y2.
-//   - same radius, different heights  -> a vertical wall
-//   - different radius, same height   -> a flat ring (road, walkway)
-//   - both different                  -> a slope (seat slab, roof)
-//   repeatU : how many times the texture repeats once round the oval
-function ringStrip(rx1, rz1, y1, rx2, rz2, y2, material, repeatU) {
-  const steps = 160;                              // the oval is made of 160 small straight pieces
-  const pos = [], uv = [], index = [];            // point positions, texture coordinates, triangles
-  for (let i = 0; i <= steps; i++) {
-    const a = (i / steps) * TAU;                  // angle round the oval
-    const c = Math.cos(a), s = Math.sin(a);
-    pos.push(rx1 * c, y1, rz1 * s);               // point on the inner edge
-    pos.push(rx2 * c, y2, rz2 * s);               // point on the outer edge
-    uv.push((i / steps) * repeatU, 0);            // texture coordinates (u along, v across)
-    uv.push((i / steps) * repeatU, 1);
-  }
-  for (let i = 0; i < steps; i++) {               // join neighbouring points with 2 triangles each
-    const k = i * 2;
-    index.push(k, k + 2, k + 1,  k + 1, k + 2, k + 3);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(index);
-  geo.computeVertexNormals();                     // tells the lights which way each surface faces
-  return new THREE.Mesh(geo, material);
-}
-
-// solids: the concrete parts of the stadium. They are remembered so that, when you click,
-// a seat hidden behind a wall cannot be selected by mistake (see part 9).
-const solids = [];
-function addSolid(mesh) { scene.add(mesh); solids.push(mesh); }
-
-// a tiny random-number generator that always gives the same numbers,
-// so trees and cars are in the same place every time the page opens
-let seed = 2026;
-function random() {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 4294967296;                       // a number between 0 and 1
-}
-
-/* =====================================================================
-   4. MATERIALS = the "paint" of each part
-   ===================================================================== */
-
-// the glass-and-steel roof picture: a real crop of the roof from the stadium photo (embedded text)
-const roofTexture = new THREE.TextureLoader().load("data:image/jpeg;base64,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");
-roofTexture.encoding = THREE.sRGBEncoding;
-roofTexture.wrapS = roofTexture.wrapT = THREE.RepeatWrapping;
-
-// concrete step texture for the sloping seat slabs (light top edge, dark shadow line)
-const stepTexture = makeTexture(64, 64, (g, w, h) => {
-  const grad = g.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, "#c9ccd2"); grad.addColorStop(0.78, "#b2b6bd");
-  grad.addColorStop(0.84, "#7b8088"); grad.addColorStop(1, "#a4a8af");
-  g.fillStyle = grad; g.fillRect(0, 0, w, h);
-});
-stepTexture.repeat.set(70, 16);        // 70 steps round the oval, 16 rows up the slope
-
-// dark band with small windows: the concourse wall between the two tiers
-const wallTexture = makeTexture(512, 64, (g, w, h) => {
-  g.fillStyle = "#b4b8bf"; g.fillRect(0, 0, w, h);          // grey wall
-  g.fillStyle = "#3b4047";
-  for (let i = 0; i < 32; i++) g.fillRect(i * 16 + 3, 22, 10, 20);   // 32 dark windows
-});
-wallTexture.repeat.set(10, 1);
-
+const D2 = THREE.DoubleSide;
+// stains + grain for concrete; "h" is the bump height
+const CONC = `float st=fbm(vP*vec3(.35,.12,.35)),gr=vno(vP*9.); diffuseColor.rgb*=.72+.42*st+.12*(gr-.5)*near(60.);`;
 const MAT = {
-  slab:     new THREE.MeshLambertMaterial({ map: stepTexture, side: THREE.DoubleSide }),     // seat slabs
-  wall:     new THREE.MeshLambertMaterial({ map: wallTexture, side: THREE.DoubleSide }),     // concourse wall
-  concrete: new THREE.MeshLambertMaterial({ color: 0xb9bcc3, side: THREE.DoubleSide }),      // light concrete
-  dark:     new THREE.MeshLambertMaterial({ color: 0x8e929a, side: THREE.DoubleSide }),      // dark concrete
-  teal:     new THREE.MeshLambertMaterial({ color: 0x1ea79d, side: THREE.DoubleSide }),      // teal roof band
-  steel:    new THREE.MeshLambertMaterial({ color: 0xe9edf2 }),                              // white steel
-  glass:    new THREE.MeshLambertMaterial({ color: 0xcfe6f4, transparent: true, opacity: 0.3,
-                                           side: THREE.DoubleSide, depthWrite: false }),   // see-through glass
-  roof:     new THREE.MeshBasicMaterial({ map: roofTexture, side: THREE.DoubleSide,
-                                          transparent: true, opacity: 0.6, depthWrite: false }) // photo roof
+  terrace: pbr({ color: 0x8d8a86, roughness: .9, side: D2 }, { bowl: 1, color: CONC + "diffuseColor.rgb*=.8+.2*smoothstep(.0,.5,fract(vM.y));", normal: "normal=bump(normal,vno(vP*14.)*.01*near(35.));" }),
+  concrete: pbr({ color: 0xb3a89f, roughness: .85, side: D2 }, { bowl: 1, color: CONC + "diffuseColor.rgb*=1.-.35*per(vM.x*128.,.004);", normal: "normal=bump(normal,vno(vP*12.)*.012*near(40.));" }),
+  granite: pbr({ color: 0xb98a7c, roughness: .55, side: D2 }, { bowl: 1, color: "diffuseColor.rgb*=.75+.35*vno(vP*26.)*near(40.)+.2*fbm(vP); diffuseColor.rgb*=1.-.5*per(vM.x*200.,.01);" }),
+  dark: pbr({ color: 0x2b2725, roughness: .8, side: D2 }, { bowl: 1 }),
+  door: pbr({ color: 0x0a0a0a, roughness: .6, side: D2 }, { bowl: 1, glow: "totalEmissiveRadiance+=vec3(1.,.78,.5)*(.05+.35*uNight)*smoothstep(.2,1.,vM.y);" }),
+  exit: pbr({ color: 0x052b17, emissive: 0x12d977, emissiveIntensity: 1.1 }, { dry: 1 }),
+  teal: pbr({ color: 0x136f80, roughness: .38, metalness: .35, side: D2 }, { bowl: 1, color: "diffuseColor.rgb*=(.82+.3*fbm(vP*.4))*(1.-.45*per(vM.x*128.,.006));" }),
+  // panel ring on the inner edge of the roof: teal panels, silver ones at the north end like the photo
+  panels: pbr({ color: 0xffffff, roughness: .32, metalness: .55, side: D2 }, { bowl: 1, color: `float id=floor(vM.x*192.),ps=h31(vec3(id,3.,1.)),nth=smoothstep(.11,.09,abs(vM.x-.76)+.03*(ps-.5));
+      diffuseColor.rgb=mix(mix(vec3(.02,.2,.27),vec3(.04,.31,.38),ps),vec3(.52,.55,.57)*(.75+.4*ps),nth); diffuseColor.rgb*=1.-.6*per(vM.x*192.,.02);`, glow: "totalEmissiveRadiance+=diffuseColor.rgb*uNight*.55;" }),
+  brown: pbr({ color: 0x4b3227, roughness: .6, metalness: .25 }, { bowl: 1 }),
+  steel: pbr({ color: 0xe4e8ea, roughness: .36, metalness: .45 }, { glow: "totalEmissiveRadiance+=diffuseColor.rgb*vec3(.75,.88,1.)*uNight*.07;" }),
+  red: pbr({ color: 0x70261a, roughness: .55, metalness: .3, side: D2 }, { color: "diffuseColor.rgb*=.75+.4*fbm(vP*.5);" }),
+  // the wide glass roof: see-through panels, white joints, dust streaks
+  roof: pbr({ color: 0x9fb6bf, roughness: .16, metalness: .1, transparent: true, side: D2, depthWrite: false }, { dry: 1, color: `
+      float pid=h31(vec3(floor(vM.x*256.),floor(vM.y/6.),2.)),dirt=fbm(vec3(vM.x*300.,vM.y*.25,1.));
+      vec3 warm=mix(vec3(.30,.40,.44),vec3(.52,.47,.34),smoothstep(.35,.75,dirt*.7+pid*.45)); float fr=max(per(vM.x*256.,.03),per(vM.y/6.,.012));
+      diffuseColor.rgb=mix(warm,vec3(.85),fr); diffuseColor.a=mix(.40+.22*dirt,.95,fr);`, glow: "totalEmissiveRadiance+=vec3(.42,.62,.72)*uNight*(.10+.16*dirt)*smoothstep(38.,0.,vM.y);" }),
+  facade: pbr({ color: 0x5d7680, roughness: .1, metalness: .85, side: D2 }, { color: `float mu=max(per(vM.x*320.,.05),per(vP.y/4.,.045)); float pr=h31(vec3(floor(vM.x*320.),floor(vP.y/4.),5.));
+      diffuseColor.rgb=mix(diffuseColor.rgb*(.6+.8*pr),vec3(.72,.74,.74),mu);`, rough: "roughnessFactor=mix(roughnessFactor,.5,mu);", glow: "totalEmissiveRadiance+=vec3(1.,.72,.4)*(1.-mu)*(.02+uNight*(.25+1.1*pr*pr));" }),
+  glass: pbr({ color: 0xbfd6dc, roughness: .08, metalness: .2, transparent: true, opacity: .22, side: D2, depthWrite: false }, { dry: 1 }),
+  lamp: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  asphalt: pbr({ color: 0x3a3b3d, roughness: .92 }, { color: "diffuseColor.rgb*=.8+.35*fbm(vP*.12)+.25*(vno(vP*18.)-.5)*near(40.);" }),
+  // ring road: vM.x goes round, vM.y across (metres). Edge lines + dashed middle
+  road: pbr({ color: 0x37383a, roughness: .9 }, { color: `diffuseColor.rgb*=.8+.4*fbm(vP*.15); float rl=max(max(ln(vM.y-.5,.08),ln(vM.y-13.5,.08)),ln(vM.y-7.,.08)*step(.5,fract(vM.x*110.)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78),rl*.85);`, glow: "float lu=abs(fract(vM.x*72.+.5)-.5)*12.5,lv=vM.y+2.5; totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.72,.42)*uNight*1.5*exp(-(lu*lu+lv*lv)/38.);" }),
+  paving: pbr({ color: 0x9b9288, roughness: .82 }, { color: `vec2 pv=vP.xz/2.; diffuseColor.rgb*=(.72+.4*fbm(vP*.2))*(.92+.16*h31(vec3(floor(pv),2.))); diffuseColor.rgb*=1.-.35*max(per(pv.x,.012),per(pv.y,.012));`, glow: "if(vM.y>5.) { float lu=abs(fract(vM.x*72.+.5)-.5)*12.5,lv=vM.y-40.5; totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.72,.42)*uNight*1.5*exp(-(lu*lu+lv*lv)/38.); }" }),
+  tiles: pbr({ color: 0xa9a59e, roughness: .75 }, { color: `vec2 pv=vP.xz/9.; diffuseColor.rgb*=.8+.3*fbm(vP*.25); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.77,.74),max(per(pv.x,.05),per(pv.y,.05)));` })
 };
 
-/* =====================================================================
-   5. THE ENVIRONMENT OUTSIDE THE STADIUM (sky, ground, roads, car parks, trees, buildings)
-      The photo shows: grass, a ring road, grey paved squares at the left and right,
-      car parks in the corners, rows of trees and a few small buildings.
-   ===================================================================== */
-
-// ---- sky: a huge ball around everything, painted blue at the top and pale near the horizon
+/* =====================================================================================
+   PART 3 - PROCEDURAL MODELLING
+   The plan of the stadium is ONE closed curve: the wall in front of row A (measured from
+   the overview photo). Every other part is that curve moved outwards by "d" metres.
+     u = position round the stadium, 0..1  (0 East, 0.25 South, 0.5 West, 0.75 North)
+     d = metres behind the front wall      y = height
+   ===================================================================================== */
+const N = 2048, plan = new Float32Array((N + 1) * 4);     // x, z, outward normal x, z for N points
 {
-  const skyTexture = makeTexture(8, 256, (g, w, h) => {
-    const grad = g.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#3f86c9");      // deep blue overhead
-    grad.addColorStop(0.5, "#8fbbe2");    // lighter blue
-    grad.addColorStop(1, "#dcebf5");      // almost white at the horizon
-    g.fillStyle = grad; g.fillRect(0, 0, w, h);
-  });
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(2000, 24, 16),
-    new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, fog: false })  // BackSide: we look from inside
-  );
-  scene.add(sky);
+  const A = 51, B = 66, E = 2.5, M = 16384, pts = []; let len = [0];
+  for (let i = 0; i <= M; i++) {                           // a "super-ellipse": between an oval and a rounded rectangle
+    const a = i / M * TAU, c = cos(a), s = sin(a), r = Math.pow(Math.pow(abs(c) / A, E) + Math.pow(abs(s) / B, E), -1 / E), x = r * c, z = r * s;
+    let nx = Math.sign(x) * Math.pow(abs(x) / A, E - 1) / A, nz = Math.sign(z) * Math.pow(abs(z) / B, E - 1) / B; const l = Math.hypot(nx, nz);
+    pts.push([x, z, nx / l, nz / l]);
+    if (i) { const p = pts[i - 1], q = pts[i]; len.push(len[i - 1] + Math.hypot(q[0] + q[2] * 18 - p[0] - p[2] * 18, q[1] + q[3] * 18 - p[1] - p[3] * 18)); }
+  }
+  for (let i = 0, j = 0; i <= N; i++) {                    // spread the points evenly so all blocks are equally wide
+    const want = len[M] * i / N; while (j < M - 1 && len[j + 1] < want) j++;
+    const f = clamp((want - len[j]) / (len[j + 1] - len[j]), 0, 1);
+    for (let k = 0; k < 4; k++) plan[i * 4 + k] = lerp(pts[j][k], pts[j + 1][k], f);
+  }
 }
-
-// ---- ground: a big flat grass disc
-{
-  const grass = new THREE.Mesh(
-    new THREE.CircleGeometry(1800, 48),
-    new THREE.MeshLambertMaterial({ color: 0x6f9650 })
-  );
-  grass.rotation.x = -Math.PI / 2;     // circles are made standing up, so lay it flat
-  grass.position.y = -0.3;             // slightly below 0 so roads can sit on top without flickering
-  scene.add(grass);
+// P(u,d): the point and direction at position u, d metres behind the wall
+function P(u, d) {
+  u = (u - floor(u)) * N; const i = min(N - 1, floor(u)), f = u - i, q = k => lerp(plan[i * 4 + k], plan[i * 4 + 4 + k], f), nx = q(2), nz = q(3);
+  return { x: q(0) + nx * d, z: q(1) + nz * d, nx, nz, yaw: Math.atan2(-nx, -nz) };
 }
-
-// ---- ring road round the stadium (dark asphalt) with a pale kerb line on each side
-{
-  const asphalt = new THREE.MeshLambertMaterial({ color: 0x3b3e42, side: THREE.DoubleSide });
-  const kerb    = new THREE.MeshLambertMaterial({ color: 0xcfd2d4, side: THREE.DoubleSide });
-  scene.add(ringStrip(150, 172, 0.05, 168, 190, 0.05, asphalt, 1));      // the road
-  scene.add(ringStrip(149, 171, 0.06, 150, 172, 0.06, kerb, 1));         // inner kerb
-  scene.add(ringStrip(168, 190, 0.06, 169, 191, 0.06, kerb, 1));         // outer kerb
-  // paved ground between the stadium wall and the road (light grey concrete)
-  scene.add(ringStrip(119, 141, 0.04, 150, 172, 0.04,
-            new THREE.MeshLambertMaterial({ color: 0xa9adb0, side: THREE.DoubleSide }), 1));
-}
-
-// ---- two paved squares (light grey tiles) at the left and right of the stadium
-{
-  const tiles = makeTexture(64, 64, (g, w, h) => {
-    g.fillStyle = "#b9bcbd"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#9fa3a5"; g.lineWidth = 2; g.strokeRect(0, 0, w, h);   // thin joint lines
-  });
-  tiles.repeat.set(16, 24);
-  const paving = new THREE.MeshLambertMaterial({ map: tiles });
-  [-1, 1].forEach(side => {                                    // -1 = left, +1 = right
-    const square = new THREE.Mesh(new THREE.PlaneGeometry(70, 120), paving);
-    square.rotation.x = -Math.PI / 2;
-    square.position.set(side * 235, 0.05, 0);
-    scene.add(square);
-  });
-}
-
-// ---- car parks in the four corners, filled with small coloured cars
-{
-  const lot = new THREE.MeshLambertMaterial({ color: 0x55595d });
-  const carBody = new THREE.InstancedMesh(                      // one box shape repeated for many cars
-    new THREE.BoxGeometry(1.8, 1.4, 4.2),
-    new THREE.MeshLambertMaterial(), 400);
-  const dummy = new THREE.Object3D();                           // a helper used to place each car
-  const carColors = [0xffffff, 0xc7c9cc, 0x222222, 0xb02a2a, 0x2c5aa0, 0xd9a21b];
-  let cars = 0;
-  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {  // the four corners
-    const cx = sx * 235, cz = sz * 215;                         // centre of this car park
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 70), lot);
-    ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0.05, cz);
-    scene.add(ground);
-    for (let i = -7; i <= 7; i++) {                             // 15 columns of cars
-      for (let j = -4; j <= 4; j += 2) {                        // 5 rows of cars
-        if (random() < 0.3 || cars >= 400) continue;            // 30% of the spaces stay empty
-        dummy.position.set(cx + i * 5.6, 0.8, cz + j * 7);
-        dummy.updateMatrix();
-        carBody.setMatrixAt(cars, dummy.matrix);
-        carBody.setColorAt(cars, new THREE.Color(carColors[Math.floor(random() * carColors.length)]));
-        cars++;
-      }
+// sweep(): pulls a cross-section [[d,y],...] round the stadium. Outward = floor facing up, upward = wall facing the pitch
+function sweep(profile, mat, o = {}) {
+  const { u0 = 0, u1 = 1, steps = 384, shadow = true } = o, pos = [], nor = [], uv = [], idx = []; let run = 0;
+  for (let k = 0; k < profile.length - 1; k++) {
+    const [d0, y0] = profile[k], [d1, y1] = profile[k + 1], L = Math.hypot(d1 - d0, y1 - y0) || 1, nd = -(y1 - y0) / L, ny = (d1 - d0) / L, base = pos.length / 3;
+    for (let i = 0; i <= steps; i++) {
+      const u = lerp(u0, u1, i / steps), a = P(u, d0), b = P(u, d1);
+      pos.push(a.x, y0, a.z, b.x, y1, b.z); nor.push(a.nx * nd, ny, a.nz * nd, b.nx * nd, ny, b.nz * nd); uv.push(u, run, u, run + (o.unit || L));
+      if (i < steps) { const q = base + i * 2; idx.push(q, q + 2, q + 1, q + 2, q + 3, q + 1); }
     }
-  });
-  carBody.count = cars;                                         // draw only the cars we placed
-  scene.add(carBody);
-}
-
-// ---- small buildings (boxes) between the road and the car parks
-{
-  const wall = new THREE.MeshLambertMaterial({ color: 0xd9d4c8 });
-  const roof = new THREE.MeshLambertMaterial({ color: 0x8a5a44 });
-  const spots = [[-215, -120], [215, -125], [-215, 120], [215, 125], [-110, -230], [110, 230], [-120, 235], [120, -235]];
-  spots.forEach(([x, z]) => {
-    const w = 18 + random() * 14, d = 12 + random() * 10, h = 6 + random() * 6;   // width, depth, height
-    const house = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall);
-    house.position.set(x, h / 2, z);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 1, 0.8, d + 1), roof);    // flat roof slab
-    top.position.set(x, h + 0.4, z);
-    scene.add(house, top);
-  });
-}
-
-// ---- trees: round green tops on thin brown trunks, scattered on the grass
-{
-  const COUNT = 420;
-  const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(3.2, 8, 6),
-                  new THREE.MeshLambertMaterial(), COUNT);
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.45, 3, 6),
-                  new THREE.MeshLambertMaterial({ color: 0x5b4330 }), COUNT);
-  const dummy = new THREE.Object3D();
-  const greens = [0x2f6b2a, 0x3b7d32, 0x4a8c3a, 0x255a26];
-  let n = 0;
-  while (n < COUNT) {
-    const x = (random() - 0.5) * 1000, z = (random() - 0.5) * 1000;     // a random spot
-    const outsideRoad = (x * x) / (200 * 200) + (z * z) / (222 * 222) > 1;   // not on the stadium / road oval
-    const onSquare = Math.abs(Math.abs(x) - 235) < 50 && Math.abs(z) < 70;   // not on the paved squares
-    const onCarPark = Math.abs(Math.abs(x) - 235) < 55 && Math.abs(Math.abs(z) - 215) < 45;  // not on a car park
-    if (!outsideRoad || onSquare || onCarPark) continue;                // try another spot
-    const size = 0.8 + random() * 0.7;                                  // tree size
-    dummy.scale.set(size, size, size);
-    dummy.position.set(x, 1.5 * size, z); dummy.updateMatrix(); trunks.setMatrixAt(n, dummy.matrix);
-    dummy.position.set(x, 5.4 * size, z); dummy.updateMatrix(); leaves.setMatrixAt(n, dummy.matrix);
-    leaves.setColorAt(n, new THREE.Color(greens[Math.floor(random() * greens.length)]));
-    n++;
+    run += o.unit || L;
   }
-  scene.add(trunks, leaves);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = shadow; (o.parent || scene).add(m); return m;
 }
+const solids = [];                                        // parts that hide seats from the mouse
+const solid = m => { solids.push(m); return m; };
+const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const tmp = new THREE.Object3D(), Y = V(0, 1, 0);
+// instances(): one shape drawn many times in a single call. place(i, tmp) moves the helper for copy number i
+function instances(geo, mat, n, place, o = {}) {
+  const m = new THREE.InstancedMesh(geo, mat, n);
+  for (let i = 0; i < n; i++) { tmp.position.set(0, 0, 0); tmp.rotation.set(0, 0, 0); tmp.scale.set(1, 1, 1); const c = place(i, tmp); tmp.updateMatrix(); m.setMatrixAt(i, tmp.matrix); if (c !== undefined) m.setColorAt(i, new THREE.Color(c)); }
+  m.castShadow = o.cast !== false; m.receiveShadow = o.receive !== false; (o.parent || scene).add(m); return m;
+}
+// ring(): copies a shape round the stadium. In the shape, +z points away from the pitch and z = d
+const ring = (geo, mat, n, off = 0, o) => instances(geo, mat, n, (i, t) => { const p = P((i + off) / n, 0); t.position.set(p.x, 0, p.z); t.rotation.y = Math.atan2(p.nx, p.nz); }, o);
+// bar(): a straight steel bar between two points
+function bar(a, b, r, sides = 5) { const L = a.distanceTo(b), g = new THREE.CylinderGeometry(r, r, L, sides, 1); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, b.clone().sub(a).normalize())); return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); }
 
-/* =====================================================================
-   6. THE FIELD: red running track, lane lines and the green pitch
-      The long side of the pitch runs along z (up/down the screen), like the photo.
-   ===================================================================== */
-
+/* ---- the two tiers (exactly two, like the photos) ---- */
+const SECT = 32;                                          // blocks per tier = 4 for each of the 8 stands
+const TIERS = [
+  { name: "Lower tier", rows: 22, d: .9, y: 1.35, dr: .82, dy: .42 },
+  { name: "Upper tier", rows: 18, d: 20.7, y: 16.2, dr: .8, dy: .56 }
+];
+TIERS.forEach(t => { t.rowD = r => t.d + r * t.dr; t.rowY = r => t.y + r * t.dy + r * r * .004; t.endD = t.rowD(t.rows); t.endY = t.rowY(t.rows - 1); });
+const [LOW, UP] = TIERS, ROOF_IN = 32, ROOF_OUT = 76;
+await step("Pouring the concrete", 12);
 {
-  // red track: a flat oval that fills the whole floor of the bowl (the pitch is laid on top)
-  const track = new THREE.Mesh(new THREE.CircleGeometry(1, 120), new THREE.MeshLambertMaterial({ color: 0xae4b34 }));
-  track.scale.set(50.3, 72.3, 1);                  // the circle is stretched into an oval
-  track.rotation.x = -Math.PI / 2; track.position.y = 0.02;
-  scene.add(track);
-
-  // 5 thin pale lines on the track = the running lanes
-  for (let k = 1; k < 6; k++) {
-    const lane = new THREE.Mesh(new THREE.RingGeometry(0.9965, 1, 120),
-                 new THREE.MeshBasicMaterial({ color: 0xd9b39f, side: THREE.DoubleSide }));
-    lane.scale.set(40.5 + k * 1.6, 62.5 + k * 1.8, 1);
-    lane.rotation.x = -Math.PI / 2; lane.position.y = 0.035;
-    scene.add(lane);
-  }
-
-  // pitch picture: green mowing stripes and white lines, drawn by code (10 pixels = 1 metre)
-  const px = 10;
-  const pitchTexture = makeTexture(68 * px, 105 * px, (g, w, h) => {
-    for (let i = 0; i < 15; i++) {                                    // 15 alternating light/dark stripes
-      g.fillStyle = i % 2 ? "#2f7d36" : "#286f2f";
-      g.fillRect(0, i * h / 15, w, h / 15 + 1);
-    }
-    g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 2.4; g.fillStyle = "#fff";
-    const m = 2 * px;                                                 // 2 m margin inside the picture
-    g.strokeRect(m, m, w - 2 * m, h - 2 * m);                         // outer touch lines
-    g.beginPath(); g.moveTo(m, h / 2); g.lineTo(w - m, h / 2); g.stroke();                 // halfway line
-    g.beginPath(); g.arc(w / 2, h / 2, 9.15 * px, 0, TAU); g.stroke();                     // centre circle
-    [0, 1].forEach(end => {                                           // the two goal ends
-      const y0 = end ? h - m : m;
-      g.strokeRect(w / 2 - 20.15 * px, end ? y0 - 16.5 * px : y0, 40.3 * px, 16.5 * px);   // penalty box
-      g.strokeRect(w / 2 - 9.15 * px, end ? y0 - 5.5 * px : y0, 18.3 * px, 5.5 * px);      // goal box
-    });
-  });
-  pitchTexture.repeat.set(1, 1);
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(68, 105), new THREE.MeshLambertMaterial({ map: pitchTexture }));
-  pitch.rotation.x = -Math.PI / 2; pitch.position.y = 0.08;           // a real pitch is 68 m x 105 m
-  scene.add(pitch);
+  // stepped terraces: one riser and one tread per row
+  TIERS.forEach(t => { const p = [[t.d - .02, t.y - 1.1]]; for (let r = 0; r < t.rows; r++) p.push([t.rowD(r), t.rowY(r)], [t.rowD(r + 1), t.rowY(r)]); solid(sweep(p, MAT.terrace, { unit: .5 })); });
+  solid(sweep([[0, 0], [0, 1.95], [.2, 1.95], [.2, .6]], MAT.granite));                                          // pink granite wall by the track
+  const by = LOW.endY, bd = LOW.endD;
+  solid(sweep([[bd, by], [bd + 3.6, by], [bd + 3.6, by + 3.4]], MAT.concrete));                                    // concourse walkway and its back wall
+  solid(sweep([[bd + 3.6, by + 3.4], [UP.d - .3, by + 3.0]].reverse(), MAT.dark));                                 // ceiling above the walkway
+  solid(sweep([[UP.d - .7, by + 2.9], [UP.d - .7, UP.y + .45], [UP.d - .45, UP.y + .45], [UP.d - .45, UP.y - 1.1], [UP.d, UP.y - 1.1]], MAT.concrete)); // front edge of the upper tier
+  solid(sweep([[UP.endD, UP.endY], [UP.endD + 1.2, UP.endY], [UP.endD + 1.2, UP.endY + 2.6], [UP.endD + 1.6, UP.endY + 2.6], [UP.endD + 1.6, 22]], MAT.concrete)); // back wall
+  sweep([[UP.endD + 1.4, UP.endY + 2.6], [UP.endD + 1.4, 35.6]], MAT.glass, { shadow: false });                    // strip of windows under the roof
+  solid(sweep([[UP.endD + 1.6, 22], [57.5, 22], [58, 23.2], [58.6, 23.2], [58.6, 0]].slice(0, 4), MAT.concrete)); // terrace on the outer building
+  solid(sweep([[58, 23.2], [58, 0]], MAT.facade));                                                                  // glass facade
+  for (let y = 4; y < 23; y += 4) sweep([[58, y + .25], [59.1, y + .25], [59.1, y - .15], [58, y - .15]], MAT.concrete, { steps: 256 }); // floor edges
+  // dark doorways at the top of every lower aisle, with thick columns between them
+  ring(new THREE.PlaneGeometry(2.6, 2.5).rotateY(PI).translate(0, by + 1.25, bd + 3.5), MAT.door, SECT, .5, { cast: false });
+  ring(box(.8, 3.3, .9, 0, by + 1.65, bd + 1.6), MAT.concrete, SECT * 2, .25);
+  // upper entrances ("vomitories"): a concrete box with a dark opening and a green exit sign
+  const v = UP.rowD(0), h = UP.rowY(4) + .9 - UP.y;
+  ring(mergeGeometries([box(.35, h, 4, -1.85, UP.y + h / 2, v + 2), box(.35, h, 4, 1.85, UP.y + h / 2, v + 2), box(4.05, .4, 4, 0, UP.y + h, v + 2)]), MAT.terrace, SECT, .5);
+  ring(new THREE.PlaneGeometry(3.4, h).rotateY(PI).translate(0, UP.y + h / 2, v + 1.1), MAT.door, SECT, .5, { cast: false });
+  ring(box(1.1, .32, .06, 0, UP.y + h, v - .05), MAT.exit, SECT, .5, { cast: false });
+  // stair steps in the aisles: one extra half-step per row
+  TIERS.forEach((t, k) => instances(box(1.35, t.dy / 2, .38, 0, 0, 0), MAT.concrete, SECT * t.rows, (i, m) => {
+    const r = i % t.rows, p = P((floor(i / t.rows) + .5) / SECT, t.rowD(r) + (r < t.rows - 1 ? t.dr - .19 : -1)); if (k && r < 5) m.scale.setScalar(.001);
+    m.position.set(p.x, t.rowY(r) + t.dy / 4, p.z); m.rotation.y = p.yaw; }));
+  // metal railings in front of both tiers
+  [[0.1, 1.95, .55], [UP.d - .57, UP.y + .45, .3]].forEach(([d, y, h]) => { sweep([[d, y + h], [d + .04, y + h], [d + .04, y + h - .04], [d, y + h - .04], [d, y + h]], MAT.steel, { steps: 256 }); ring(box(.05, h, .05, 0, y + h / 2, d + .03), MAT.steel, 256, 0, { cast: false }); });
 }
-
-/* =====================================================================
-   7. THE BOWL: concrete slopes, walls and the walkway between the 2 tiers
-   ===================================================================== */
-
+await step("Raising the roof", 22);
 {
-  const lower = TIERS[0], upper = TIERS[1];
-
-  // for each tier: a sloping slab under the seats, a front wall and a low barrier
-  TIERS.forEach((t, i) => {
-    const footY = i === 0 ? 0.05 : t.y - 1.0;    // the lower tier's wall starts on the ground
-    addSolid(ringStrip(t.rx - 1.2, t.rz - 1.2, t.y - 0.8, t.rxTop + 1, t.rzTop + 1, t.yTop, MAT.slab, 1));  // slope
-    addSolid(ringStrip(t.rx - 1.2, t.rz - 1.2, footY, t.rx - 1.2, t.rz - 1.2, t.y - 0.8, MAT.dark, 1));     // front wall
-    addSolid(ringStrip(t.rx - 1.15, t.rz - 1.15, t.y - 0.8, t.rx - 1.15, t.rz - 1.15, t.y + 0.1, MAT.concrete, 1)); // barrier
-  });
-
-  // dark band of windows between the top of the lower tier and the floor of the upper tier
-  addSolid(ringStrip(lower.rxTop + 1, lower.rzTop + 1, lower.yTop, lower.rxTop + 1, lower.rzTop + 1, upper.y - 0.8, MAT.wall, 1));
-  // flat walkway (concourse) in front of the upper tier
-  addSolid(ringStrip(lower.rxTop + 1, lower.rzTop + 1, upper.y - 0.8, upper.rx - 1.2, upper.rz - 1.2, upper.y - 0.8, MAT.dark, 1));
-  // back wall behind the last row of the upper tier
-  addSolid(ringStrip(upper.rxTop + 1, upper.rzTop + 1, upper.yTop, upper.rxTop + 1, upper.rzTop + 1, upper.yTop + 2.6, MAT.concrete, 1));
-  // outside wall of the stadium, from the ground up to the back of the upper tier
-  addSolid(ringStrip(upper.rxTop + 1, upper.rzTop + 1, 0, upper.rxTop + 1, upper.rzTop + 1, upper.yTop, MAT.dark, 1));
+  const yAt = d => lerp(37.6, 34, (d - ROOF_IN) / (ROOF_OUT - ROOF_IN));        // the roof falls slightly outwards
+  sweep([[32, 35.4], [32, 38], [33, 38], [33, 35.4], [32, 35.4]], MAT.teal);     // teal beam on the inner edge
+  sweep([[33, 38], [40, yAt(40) + .5]], MAT.panels);                             // metal panel ring
+  const glass = sweep([[40, yAt(40) + .4], [ROOF_OUT, yAt(ROOF_OUT) + .4]], MAT.roof); glass.renderOrder = 3;
+  // glass lets part of the sun through: its shadow is a fine dot pattern that blurs into half-shade
+  glass.customDepthMaterial = new THREE.ShaderMaterial({ side: D2, vertexShader: "void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+    fragmentShader: "#include <packing>\nvoid main(){ if(mod(gl_FragCoord.x+2.*floor(gl_FragCoord.y),5.)<2.) discard; gl_FragColor=packDepthToRGBA(gl_FragCoord.z); }" });
+  // roof trusses: top bar, lower bar and zig-zag between them, in brown steel like the photo
+  const t = [bar(V(0, yAt(33) - .1, 33), V(0, yAt(75) - .1, 75), .16), bar(V(0, 35.5, 33), V(0, 30.6, 47), .2), bar(V(0, 30.6, 47), V(0, 33, 75), .16)];
+  for (let i = 0; i < 12; i++) { const a = 33 + i * 3.4, low = d => d < 47 ? lerp(35.5, 30.6, (d - 33) / 14) : lerp(30.6, 33, (d - 47) / 28); t.push(bar(V(0, i % 2 ? low(a) : yAt(a) - .1, a), V(0, i % 2 ? yAt(a + 3.4) - .1 : low(a + 3.4), a + 3.4), .09, 4)); }
+  ring(mergeGeometries(t), MAT.brown, 64);
+  for (let d = 36; d < 75; d += 5.5) sweep([[d, yAt(d)], [d + .25, yAt(d)], [d + .25, yAt(d) - .35], [d, yAt(d) - .35], [d, yAt(d)]], MAT.brown, { steps: 256 });
+  ring(new THREE.CylinderGeometry(.42, .5, 34, 8).translate(0, 17, UP.endD + 2.2), MAT.concrete, 64);               // inner columns
+  // white outer lattice: two rings, zig-zag bars and pointed outriggers (the "spikes" on the photo)
+  const o = ROOF_OUT, tube = (d, y, r) => sweep([[d - r, y], [d, y + r], [d + r, y], [d, y - r], [d - r, y]], MAT.steel, { steps: 384 });
+  tube(o, 34.3, .35); tube(o + 1, 29.5, .3); tube(o - 9, 38, .22);
+  const w = TAU * 105 / 128 * .92;
+  ring(mergeGeometries([bar(V(0, 34.3, o), V(w / 2, 29.5, o + 1), .13), bar(V(0, 34.3, o), V(-w / 2, 29.5, o + 1), .13), bar(V(0, 34.4, o), V(0, 32.4, o + 5), .11, 4), bar(V(0, 29.5, o + 1), V(0, 32.4, o + 5), .11, 4),
+    bar(V(0, 34.4, o), V(0, 38, o - 9), .12, 4), bar(V(0, 38, o - 9), V(0, yAt(56) + .5, 56), .12, 4), bar(V(0, yAt(41) + .6, 41), V(0, yAt(75) + .5, 75), .1, 4)]), MAT.steel, 128);
+  ring(mergeGeometries([bar(V(-3, 0, 67), V(0, 29.5, 77), .42, 8), bar(V(3, 0, 67), V(0, 29.5, 77), .42, 8)]), MAT.steel, 32, .5);  // V-shaped outer columns
+  // red steel stair towers at the four corners
+  for (let k = 0; k < 4; k++) { const c = .125 + k * .25, a = { u0: c - .03, u1: c + .03, steps: 48 };
+    for (let f = 0; f < 5; f++) sweep([[84, f * 6 + .2], [90, f * 6 + .2], [90, f * 6 - .2], [84, f * 6 - .2], [84, f * 6 + .2]], MAT.concrete, a);
+    instances(new THREE.CylinderGeometry(.3, .3, 27, 6).translate(0, 13.5, 0), MAT.red, 18, (i, m) => { const p = P(lerp(a.u0, a.u1, floor(i / 2) / 8), i % 2 ? 89.7 : 84.3); m.position.set(p.x, 0, p.z); });
+    const st = []; for (let f = 0; f < 4; f++) for (const s of [-1, 1]) st.push(bar(V(s * (f % 2 ? 11 : 1), f * 6, 91), V(s * (f % 2 ? 1 : 11), f * 6 + 6, 91), .22)); const m = new THREE.Mesh(mergeGeometries(st), MAT.red), p = P(c, 0); m.position.set(p.x, 0, p.z); m.rotation.y = Math.atan2(p.nx, p.nz); m.castShadow = true; scene.add(m); }
 }
+/* ---- floodlights: 12 groups of lamps hanging on the teal beam ---- */
+const lampGroups = Array.from({ length: 12 }, (_, i) => { const p = P((i + .5) / 12, 31.4); return V(p.x, 36.6, p.z); });
+{ const parts = []; for (let i = 0; i < 12; i++) parts.push(new THREE.CylinderGeometry(.34, .26, .3, 12).rotateX(-PI / 2 - .7).translate((i % 6 - 2.5) * 1.05, 36.2 + floor(i / 6) * .95, 31.55));
+  ring(mergeGeometries(parts), MAT.steel, 12, .5, { cast: false });
+  ring(mergeGeometries(parts.map((_, i) => new THREE.CircleGeometry(.29, 12).rotateY(PI).rotateX(-.7).translate((i % 6 - 2.5) * 1.05, 36.08 + floor(i / 6) * .95, 31.4))), MAT.lamp, 12, .5, { cast: false, receive: false }); }
+const floods = [[50, 62], [-50, 62], [50, -62], [-50, -62]].map(([x, z]) => { const s = new THREE.SpotLight(0xf3f7ff, 0, 0, 1.15, .55, 1.2); s.position.set(x, 40, z); s.target.position.set(-x * .25, 0, -z * .3); scene.add(s, s.target); return s; });
 
-/* =====================================================================
-   8. ROOF: a wide glass-and-steel ring with a teal band, steel ribs and a glass facade
-   ===================================================================== */
-
+/* =====================================================================================
+   PART 4 - THE FIELD: running track, grass, white lines, goals, LED boards, big screens
+   ===================================================================================== */
+await step("Mowing the pitch", 32);
+const flat = (w, h, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-PI / 2).translate(x, y, z), mat); m.receiveShadow = true; scene.add(m); return m; };
 {
-  const IN  = { rx: 90,  rz: 112, y: 34 };    // inner edge of the roof (over the seats)
-  const OUT = { rx: 126, rz: 148, y: 38 };    // outer edge (higher, so rain runs inwards)
-
-  // the roof surface, painted with the real roof photo (it repeats 48 times round the oval)
-  scene.add(ringStrip(IN.rx, IN.rz, IN.y, OUT.rx, OUT.rz, OUT.y, MAT.roof, 48));
-  // teal band along the inner edge (the blue-green stripe in your photo)
-  scene.add(ringStrip(IN.rx, IN.rz, IN.y - 1.6, IN.rx, IN.rz, IN.y + 0.4, MAT.teal, 1));
-  // white steel beam along the outer edge
-  scene.add(ringStrip(OUT.rx, OUT.rz, OUT.y - 0.8, OUT.rx, OUT.rz, OUT.y + 0.9, MAT.steel, 1));
-
-  // 64 steel ribs from the inner to the outer edge (the trusses in the photo)
-  const ribShape = new THREE.BoxGeometry(0.45, 0.45, 1);      // a thin bar, 1 m long (stretched below)
-  for (let i = 0; i < 64; i++) {
-    const a = (i / 64) * TAU;
-    const p1 = new THREE.Vector3(IN.rx * Math.cos(a),  IN.y + 0.4,  IN.rz * Math.sin(a));
-    const p2 = new THREE.Vector3(OUT.rx * Math.cos(a), OUT.y + 0.4, OUT.rz * Math.sin(a));
-    const rib = new THREE.Mesh(ribShape, MAT.steel);
-    rib.scale.z = p1.distanceTo(p2);                           // stretch the bar to the right length
-    rib.position.copy(p1).add(p2).multiplyScalar(0.5);         // put it half-way between the two ends
-    rib.lookAt(p2);                                            // turn it to point at the outer end
-    scene.add(rib);
-  }
-
-  // glass facade under the roof edge, held by 48 white columns
-  const FACADE = { rx: 119, rz: 141 };
-  scene.add(ringStrip(FACADE.rx, FACADE.rz, 0, FACADE.rx, FACADE.rz, OUT.y - 0.8, MAT.glass, 1));
-  const column = new THREE.CylinderGeometry(0.5, 0.6, OUT.y, 8);
-  for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * TAU;
-    const post = new THREE.Mesh(column, MAT.steel);
-    post.position.set(FACADE.rx * Math.cos(a), OUT.y / 2, FACADE.rz * Math.sin(a));
-    scene.add(post);
-  }
+  // running track: vM.y = metres from the inner edge, so lane lines are simply every 1.2 m
+  sweep([[-10.5, .02], [0, .02]], pbr({ color: 0x9c3a26, roughness: .88 }, { bowl: 1, color: `diffuseColor.rgb*=.78+.3*fbm(vP*.3)+.3*(vno(vP*30.)-.5)*near(25.);
+    float lane=per((vM.y-.4)/1.22,.028)*step(1.,vM.y); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.78,.74),lane*.8);`, normal: "normal=bump(normal,vno(vP*40.)*.004*near(20.));" }), { shadow: true }).castShadow = false;
+  // grass: mowing stripes, clumps and worn goalmouths; white lines are calculated so they stay sharp up close
+  const grass = pbr({ color: 0x3a5a20, roughness: .9, sheen: .15, sheenColor: new THREE.Color(0x9ccf5a), sheenRoughness: .6 }, { bowl: 1, wet: ".62", pars: `
+    float bx(vec2 p,vec2 c,vec2 s){ vec2 q=abs(p-c)-s; return max(q.x,q.y); }
+    float lines(vec2 p){ vec2 a=abs(p); float w=.075,l=ln(bx(p,vec2(0),vec2(34,52.5)),w); float in1=step(a.x,34.)*step(a.y,52.5);
+      l=max(l,ln(p.y,w)*step(a.x,34.)); l=max(l,ln(length(p)-9.15,w)); l=max(l,1.-smoothstep(.14,.18,length(p)));
+      vec2 g=vec2(a.x,52.5-a.y); l=max(l,ln(bx(g,vec2(0),vec2(20.16,16.5)),w)*step(0.,g.y)); l=max(l,ln(bx(g,vec2(0),vec2(9.16,5.5)),w)*step(0.,g.y));
+      float s=length(g-vec2(0,11)); l=max(l,1.-smoothstep(.14,.18,s)); l=max(l,ln(s-9.15,w)*step(16.5,g.y)); l=max(l,ln(length(a-vec2(34,52.5))-1.,w)*in1); return l; }`,
+    color: `if(pow(pow(abs(vP.x)/51.,2.5)+pow(abs(vP.z)/66.,2.5),.4)>.985||abs(vP.x)>38.6||abs(vP.z)>57.5) discard;
+      float sp=vP.z/7.; float stripe=smoothstep(-.04,.04,sin(sp*PI)); float cr=smoothstep(-.03,.03,sin(vP.x/8.5*PI)); vec3 vdir=normalize(cameraPosition-vP);
+      float bend=(stripe-.5)*(1.+.5*sign(vdir.z)*abs(vdir.z)); float cl=fbm(vP*.35),fine=vno(vP*22.)*near(30.)+.5*(1.-near(30.)),mic=vno(vP*vec3(90.,1.,60.))*near(9.);
+      diffuseColor.rgb*=.78+.26*bend+.05*(cr-.5)+.5*(cl-.5)+.38*(fine-.5)+.5*mic; float gm=smoothstep(6.5,1.,length((vec2(abs(vP.x),52.5-abs(vP.z))-vec2(0,2.2))*vec2(.8,1.3)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.17,.07),gm*.45*fbm(vP*1.4)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86),lines(vP.xz)*(.82+.18*fine));`,
+    normal: "normal=bump(normal,(vno(vP*26.)+.6*vno(vP*70.))*.014*near(24.));" });
+  const g = flat(104, 134, 0, .06, 0, grass);
+  // two goals with nets
+  const net = document.createElement("canvas"); net.width = net.height = 64; const n = net.getContext("2d"); n.strokeStyle = "#fff"; n.lineWidth = 5; n.strokeRect(0, 0, 64, 64);
+  const nt = new THREE.CanvasTexture(net); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.anisotropy = 8;
+  const netMat = new THREE.MeshStandardMaterial({ alphaMap: nt, transparent: true, opacity: .55, side: D2, depthWrite: false, color: 0xffffff });
+  [-1, 1].forEach(s => { const z = s * 52.5, b = z + s * 2.2, m = new THREE.Mesh(mergeGeometries([bar(V(-3.66, 0, z), V(-3.66, 2.44, z), .06, 10), bar(V(3.66, 0, z), V(3.66, 2.44, z), .06, 10), bar(V(-3.72, 2.44, z), V(3.72, 2.44, z), .06, 10),
+      bar(V(-3.66, 2.44, z), V(-3.66, 0, b), .025), bar(V(3.66, 2.44, z), V(3.66, 0, b), .025), bar(V(-3.66, .02, b), V(3.66, .02, b), .025)]), pbr({ color: 0xffffff, roughness: .3 }, { bowl: 1 })); m.castShadow = true; scene.add(m);
+    const q = (p, U2) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p.flat(), 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U2, 2)); g.setIndex(p.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]); g.computeVertexNormals(); scene.add(new THREE.Mesh(g, netMat)); };
+    q([[-3.66, 2.44, z], [3.66, 2.44, z], [3.66, 0, b], [-3.66, 0, b]], [0, 24, 58, 24, 58, 0, 0, 0]); for (const x of [-3.66, 3.66]) q([[x, 0, z], [x, 2.44, z], [x, 0, b]], [0, 0, 0, 20, 18, 0]); });
+  // corner flags and the two team shelters
+  [[-34, -52.5], [34, -52.5], [-34, 52.5], [34, 52.5]].forEach(([x, z]) => { const m = new THREE.Mesh(mergeGeometries([bar(V(x, 0, z), V(x, 1.6, z), .025), box(.42, .3, .02, x + .22, 1.42, z)]), pbr({ color: 0xf5b93f, roughness: .6 })); m.castShadow = true; scene.add(m); });
+  [-11, 11].forEach(z => { const s = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 9, 14, 1, true, PI * .5, PI * .7).rotateX(PI / 2).rotateY(PI).translate(-40.6, .35, z), pbr({ color: 0x9fc3cb, roughness: .1, transparent: true, opacity: .45, side: D2 }, { dry: 1 })); s.castShadow = true;
+    const b = new THREE.Mesh(box(.7, .5, 8.4, -41, .3, z), pbr({ color: 0x0d2a20, roughness: .6 })); b.castShadow = true; scene.add(s, b); });
 }
+// LED boards: one long advert picture that slides sideways
+const ads = document.createElement("canvas"); ads.width = 2048; ads.height = 64; const adx = ads.getContext("2d");
+const adTex = new THREE.CanvasTexture(ads); adTex.colorSpace = THREE.SRGBColorSpace; adTex.wrapS = THREE.RepeatWrapping; adTex.anisotropy = 8;
+function paintAds(goal) {
+  const words = goal ? ["GOAL!", "GOAL!", "GOAL!", "GOAL!"] : ["VISTARA", "BOOK YOUR SEAT", "8 STANDS, 2 TIERS", "SEE IT BEFORE YOU SIT"], bg = goal ? ["#F5B93F", "#F5B93F"] : ["#0D2A20", "#F5B93F"];
+  words.forEach((w, i) => { adx.fillStyle = bg[i % 2]; adx.fillRect(i * 512, 0, 512, 64); adx.fillStyle = i % 2 || goal ? "#0D2A20" : "#F5B93F"; adx.font = "800 38px Archivo, Arial"; adx.textAlign = "center"; adx.textBaseline = "middle"; adx.fillText(w, i * 512 + 256, 34, 480); }); adTex.needsUpdate = true; }
+paintAds();
+const ledMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: .35, emissive: 0xffffff, emissiveMap: adTex, emissiveIntensity: 1 });
+{ const board = (w, x, z, ry) => { const g = new THREE.PlaneGeometry(w, .8), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 30); const m = new THREE.Mesh(g, ledMat); m.position.set(x, .47, z); m.rotation.y = ry; m.rotation.x = 0; scene.add(m);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, .84, .14), MAT.granite); b.position.set(x - sin(ry) * .08, .47, z - cos(ry) * .08); b.rotation.y = ry; b.castShadow = true; scene.add(b); };
+  board(42, 0, -56.2, 0); board(42, 0, 56.2, PI); board(76, 37.4, 0, -PI / 2); board(20, -37.4, -30, PI / 2); board(20, -37.4, 30, PI / 2);
+  // a slim LED ribbon on the front edge of the upper tier
+  const g = sweep([[UP.d - .72, UP.y - .45], [UP.d - .72, UP.y + .35]], ledMat, { shadow: false }).geometry, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 18, uv.getY(i) / .8); }
+// two giant screens (north and south) showing the score and a live radar of the players
+const scr = document.createElement("canvas"); scr.width = 1024; scr.height = 384; const sx = scr.getContext("2d");
+const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace; scrTex.anisotropy = 8;
+const scrMat = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: .25, emissive: 0xffffff, emissiveMap: scrTex, emissiveIntensity: .9 });
+[.25, .75].forEach(u => { const p = P(u, 33.6), m = new THREE.Mesh(new THREE.PlaneGeometry(19, 7.1), scrMat), f = new THREE.Mesh(new THREE.BoxGeometry(19.8, 7.9, .6), MAT.dark); m.position.set(p.x, 32.2, p.z); m.rotation.y = p.yaw; f.position.set(p.x + p.nx * .4, 32.2, p.z + p.nz * .4); f.rotation.y = p.yaw; scene.add(m, f); solids.push(f); });
 
-/* =====================================================================
-   9. SEATS: every seat is placed, coloured and made clickable
-   ===================================================================== */
-
-// ---- 9a. work out where every seat goes. Each seat is one object in the list "seats".
-const seats = [];   // each: { x, y, z, yaw, tier, stand, row, num }
-TIERS.forEach((tier, tierIndex) => {
-  for (let row = 0; row < tier.rows; row++) {
-    const rx = tier.rx + row * tier.dr;       // this row's oval size
-    const rz = tier.rz + row * tier.dr;
-    const y  = tier.y + row * tier.dy;        // this row's height
-    for (let stand = 0; stand < 8; stand++) {
-      let seatNumber = 0;                     // seat numbers start again at 1 in every row of every stand
-      const standStart = stand * (TAU / 8) - TAU / 16;       // each stand covers 45 degrees, centred on its compass point
-      const blockWidth = (TAU / 8) / tier.perStand;          // angle covered by one block
-      for (let b = 0; b < tier.perStand; b++) {
-        const from = standStart + b * blockWidth + AISLE_GAP;      // leave a stair gap at both ends
-        const span = blockWidth - 2 * AISLE_GAP;
-        const mid = from + span / 2;
-        // distance covered per radian of angle at the middle of this block, then how many seats fit
-        const metresPerRadian = Math.hypot(rx * Math.sin(mid), rz * Math.cos(mid));
-        const count = Math.floor(span * metresPerRadian / SEAT_SPACING);
-        for (let q = 0; q < count; q++) {
-          const a = from + (q + 0.5) * span / count;               // angle of this seat
-          const x = rx * Math.cos(a), z = rz * Math.sin(a);
-          // yaw = which way the seat faces: towards the middle of the pitch
-          seats.push({ x, y, z, yaw: Math.atan2(-x, -z), tier: tierIndex, stand, row, num: ++seatNumber });
-        }
-      }
-    }
+/* =====================================================================================
+   PART 5 - SEATS (instancing). Each block has a detailed version for near and a light
+   version for far away; only one of them is drawn.
+   ===================================================================================== */
+await step("Bolting down the seats", 42);
+const STANDS = [["East", 19100, "Halfway line, long side"], ["South-East", 12000, "Corner, close to the pitch"], ["South", 6200, "Behind the goal"], ["South-West", 12000, "Corner, close to the pitch"], ["West", 20800, "Main stand, halfway line"], ["North-West", 6200, "Corner of the bowl"], ["North", 6200, "Kop End, behind the goal"], ["North-East", 6200, "Corner of the bowl"]];   // names and prices: same as js/data.js
+// a plastic shell seat: a side profile (front lip, pan, back) stretched to 46 cm width and slightly hollowed
+function seatShell(cols, prof) { const p = [], uv = [], idx = []; prof.forEach(([z, y], r) => { for (let c = 0; c <= cols; c++) { const x = c / cols * 2 - 1, hollow = .035 * x * x; p.push(x * (.23 - (r === prof.length - 1 ? .03 : 0)), y + (r < prof.length / 2 ? hollow : 0), z + (r >= prof.length / 2 ? hollow : 0)); uv.push(c / cols, r / (prof.length - 1)); if (c < cols && r < prof.length - 1) { const i = r * (cols + 1) + c, j = i + cols + 1; idx.push(i, i + 1, j, i + 1, j + 1, j); } } });
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; }
+const seatHi = mergeGeometries([seatShell(4, [[.24, .36], [.23, .42], [.12, .43], [-.06, .4], [-.15, .43], [-.2, .55], [-.24, .76], [-.27, .82], [-.3, .8]]), box(.06, .36, .2, 0, .2, -.05)]);
+const seatLo = seatShell(1, [[.23, .42], [-.15, .42], [-.26, .82]]);
+const seatMat = pbr({ color: 0xffffff, roughness: .36, side: D2 }, { bowl: 1, color: "diffuseColor.rgb*=.86+.2*vno(vP*1.7);", rough: "roughnessFactor+=.2*vno(vP*5.)*near(30.);" });
+const S = { x: [], y: [], z: [], yaw: [], blk: [], row: [], num: [], sold: [], col: [] };       // one entry per seat
+const blocks = [];                                                                                 // one entry per block
+for (let t = 0; t < 2; t++) for (let k = 0; k < SECT; k++) {
+  const T = TIERS[t], b = { t, k, label: (t + 1) * 100 + k + 1, stand: floor(k / 4), start: S.x.length, u0: k / SECT - 1 / 16, u1: (k + 1) / SECT - 1 / 16 };
+  for (let r = 0; r < T.rows; r++) {
+    const d = T.rowD(r) + .47, y = T.rowY(r), pts = [], L = [0];
+    for (let i = 0; i <= 40; i++) { pts.push(P(lerp(b.u0, b.u1, i / 40), d)); if (i) L.push(L[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z)); }   // measure the row
+    const gap = t && r < 5 ? 2.35 : .85, room = L[40] - gap * 2, n = floor(room / .53); let j = 0;    // leave room for stairs (and for the entrances upstairs)
+    for (let q = 0; q < n; q++) { const w = gap + (q + .5) * room / n; while (L[j + 1] < w) j++; const p = P(lerp(b.u0, b.u1, (j + (w - L[j]) / (L[j + 1] - L[j])) / 40), d), h = rnd();
+      S.x.push(p.x); S.y.push(y); S.z.push(p.z); S.yaw.push(p.yaw); S.blk.push(blocks.length); S.row.push(r); S.num.push(q + 1);
+      S.sold.push(rnd() < [.72, .55, .8, .55, .66, .5, .86, .5][b.stand] * (t ? .55 : .7) * (.75 + .5 * abs(sin(k * 7.1 + r * .35 + q * .12))) ? 1 : 0);
+      S.col.push(h < .60 ? 0xe2470d : h < .80 ? 0xee6a12 : h < .92 ? 0xc3170f : 0xf6b012); }          // mostly orange, some red, some yellow - like the photo
   }
+  b.count = S.x.length - b.start; blocks.push(b);
+}
+const SEATS = S.x.length, rowName = r => String.fromCharCode(65 + r), col = new THREE.Color(), mtx = new THREE.Matrix4();
+/* ---- fans: a small body built from simple shapes. aPart says what each vertex is: 0 shirt, 1 skin, 2 hair, 3 trousers, 4 arm ---- */
+const part = (g, id) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count; g.setAttribute("aPart", new THREE.Float32BufferAttribute(new Float32Array(n).fill(id), 1)); return g; };
+const cap = (r, l, x, y, z, rx = 0, rz = 0, s = 6) => new THREE.CapsuleGeometry(r, l, 2, s).rotateX(rx).rotateZ(rz).translate(x, y, z);
+const fanHi = mergeGeometries([part(cap(.165, .3, 0, .78, -.05, -.1, 0, 8).scale(1.12, 1, .82), 0), part(new THREE.SphereGeometry(.098, 14, 10).scale(.92, 1.15, 1).translate(0, 1.2, .0), 1), part(new THREE.SphereGeometry(.105, 14, 8, 0, TAU, 0, 1.55).rotateX(-.45).scale(.95, 1.1, 1.02).translate(0, 1.212, -.012), 2),
+  part(cap(.078, .3, -.1, .5, .17, PI / 2), 3), part(cap(.078, .3, .1, .5, .17, PI / 2), 3), part(cap(.058, .3, -.1, .25, .35), 3), part(cap(.058, .3, .1, .25, .35), 3), part(cap(.05, .42, -.225, .76, .06, -.5, .08), 4), part(cap(.05, .42, .225, .76, .06, -.5, -.08), 4)]);
+const fanLo = mergeGeometries([part(new THREE.CylinderGeometry(.17, .15, .56, 5).translate(0, .75, -.04), 0), part(new THREE.OctahedronGeometry(.13, 1).translate(0, 1.2, 0), 1), part(box(.3, .15, .42, 0, .5, .16), 3), part(box(.24, .4, .1, 0, .25, .34), 3)]);
+const walkHi = mergeGeometries([part(cap(.165, .34, 0, 1.18, 0, 0, 0, 6).scale(1.1, 1, .8), 0), part(new THREE.SphereGeometry(.115, 6, 5).translate(0, 1.64, 0), 1), part(new THREE.SphereGeometry(.122, 6, 4, 0, TAU, 0, 1.5).translate(0, 1.66, -.01), 2), part(cap(.085, .7, -.1, .46, 0), 5), part(cap(.085, .7, .1, .46, 0), 6)]);
+const fanMat = pbr({ color: 0xffffff, roughness: .85, side: D2 }, { bowl: 1, dry: 1, vpars: "attribute float aPart; varying float vPart,vH;",
+  vert: `vPart=aPart; vec3 ip=instanceMatrix[3].xyz; if(distance(ip+vec3(0.,1.1,0.),cameraPosition)<1.9) transformed*=0.; vH=h31(ip*3.7); float ph=vH*6.283,ang=atan(ip.z,ip.x);
+    if(aPart>4.5){ float sw=sin(uTime*6.+ph)*(aPart>5.5?1.:-1.); transformed.z+=sw*.32*(1.-position.y/.92)*step(position.y,.95); transformed.y+=abs(sin(uTime*6.+ph))*.03; }
+    else if(bowlD(ip)<36.){ float wv=exp(-pow(mod(ang-uWave+3.14159,6.28318)-3.14159,2.)*14.)*step(-5.,uWave);          // Mexican wave going round
+      float up=clamp(uCheer*step(.18,vH)+wv,0.,1.); float hop=up*(.34+.16*abs(sin(uTime*7.+ph)));
+      transformed.x+=sin(uTime*(.5+vH)+ph)*.02*position.y; transformed.y+=hop*smoothstep(.2,.6,position.y+.1);
+      if(aPart>3.5){ float k=clamp(uCheer*step(.35,vH)+wv,0.,1.)*(.8+.2*sin(uTime*9.+ph)); transformed.y=mix(transformed.y,2.02-position.y+hop,k); } }`,
+  pars: "varying float vPart,vH;",
+  color: `diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.33))),diffuseColor.rgb,.72)*(.62+.3*fract(vH*13.)); float pt=floor(vPart+.5); vec3 skin=mix(vec3(.62,.36,.22),vec3(.20,.095,.05),fract(vH*7.3)),hair=mix(vec3(.012,.01,.009),vec3(.10,.05,.025),step(.85,fract(vH*3.1))),leg=mix(vec3(.03,.045,.09),vec3(.13,.12,.11),step(.6,fract(vH*5.7)));
+    if(pt==1.) diffuseColor.rgb=skin; else if(pt==2.) diffuseColor.rgb=hair; else if(pt==3.||pt>4.) diffuseColor.rgb=leg; else if(pt==4.&&fract(vH*11.)>.45) diffuseColor.rgb=skin;` });
+const shirts = [0x1d5fa8, 0x1d5fa8, 0x6fb1e0, 0xe9e9e6, 0xd8d8d4, 0x20242b, 0x14181d, 0x6d7378, 0xb5251d, 0xe0a520, 0x24513a, 0x7b5135, 0x39506e];
+const crowd = new THREE.Group(); scene.add(crowd);
+blocks.forEach(b => {
+  const fans = []; for (let i = b.start; i < b.start + b.count; i++) if (S.sold[i]) fans.push(i);
+  b.hi = new THREE.InstancedMesh(seatHi, seatMat, b.count); b.lo = new THREE.InstancedMesh(seatLo, seatMat, b.count);
+  for (let i = 0; i < b.count; i++) { const s = b.start + i; tmp.position.set(S.x[s], S.y[s], S.z[s]); tmp.rotation.set(0, S.yaw[s], 0); tmp.scale.setScalar(1); tmp.updateMatrix(); b.lo.setMatrixAt(i, tmp.matrix); b.lo.setColorAt(i, col.setHex(S.col[s])); }
+  b.hi.instanceMatrix = b.lo.instanceMatrix; b.hi.instanceColor = b.lo.instanceColor;                 // both versions share the same data
+  b.fh = new THREE.InstancedMesh(fanHi, fanMat, max(1, fans.length)); b.fl = new THREE.InstancedMesh(fanLo, fanMat, max(1, fans.length)); b.fh.count = b.fl.count = fans.length;
+  fans.forEach((s, i) => { const h = .92 + rnd() * .16; tmp.position.set(S.x[s], S.y[s], S.z[s]); tmp.rotation.set(0, S.yaw[s] + (rnd() - .5) * .5, 0); tmp.scale.set(h, h, h); tmp.updateMatrix(); b.fl.setMatrixAt(i, tmp.matrix);
+    const kop = b.stand === 6 && rnd() < .75, away = b.stand === 3 && rnd() < .75; b.fl.setColorAt(i, col.setHex(kop ? 0x2b7cc4 : away ? 0xc01f22 : pick(shirts))); });
+  b.fh.instanceMatrix = b.fl.instanceMatrix; b.fh.instanceColor = b.fl.instanceColor;
+  [b.hi, b.lo, b.fh, b.fl].forEach(m => { m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.boundingSphere.radius += 2; }); b.hi.visible = b.fh.visible = false;
+  scene.add(b.hi, b.lo); crowd.add(b.fh, b.fl); const p = P((b.u0 + b.u1) / 2, TIERS[b.t].rowD(TIERS[b.t].rows / 2)); b.mid = V(p.x, TIERS[b.t].rowY(TIERS[b.t].rows / 2), p.z);
 });
-const SEAT_COUNT = seats.length;
+function chooseDetail() { const far = [14, 24, 36][quality]; blocks.forEach(b => { const n = b.mid.distanceTo(camera.position) < far; b.hi.visible = n; b.lo.visible = !n; b.fh.visible = n; b.fl.visible = !n; }); }
 
-// ---- 9b. the shape of one seat: a cushion, a back and a small base (3 boxes joined into one shape)
-function makeSeatShape() {
-  const cushion = new THREE.BoxGeometry(0.42, 0.06, 0.42); cushion.translate(0, 0.42, 0.03);
-  const back    = new THREE.BoxGeometry(0.42, 0.48, 0.07); back.rotateX(-0.13); back.translate(0, 0.66, -0.21);
-  const base    = new THREE.BoxGeometry(0.32, 0.40, 0.28); base.translate(0, 0.2, 0.02);
-  const pos = [], nor = [];
-  [cushion, back, base].forEach(part => {
-    const flat = part.toNonIndexed();                 // easier to merge when every triangle has its own points
-    pos.push(...flat.attributes.position.array);
-    nor.push(...flat.attributes.normal.array);
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  return geo;
-}
-
-// ---- 9c. draw all seats at once. InstancedMesh = one shape copied thousands of times (very fast)
-const seatMesh = new THREE.InstancedMesh(makeSeatShape(), new THREE.MeshLambertMaterial(), SEAT_COUNT);
-seatMesh.frustumCulled = false;   // never skip drawing it, even if the centre is off-screen
-
-// ---- 9d. an invisible copy of the seats used only for clicking ("picking").
-// Every seat gets its own flat colour that secretly stores its number. When you click, we draw
-// this hidden picture, read the colour under the mouse and so know which seat you clicked.
-const pickGeometry = new THREE.BoxGeometry(0.5, 1.0, 0.5); pickGeometry.translate(0, 0.5, 0);
-const pickColors = new THREE.InstancedBufferAttribute(new Float32Array(SEAT_COUNT * 3), 3);
-pickGeometry.setAttribute("pickColor", pickColors);
-const pickMesh = new THREE.InstancedMesh(pickGeometry, new THREE.ShaderMaterial({
-  // tiny GPU programs: the first places the box, the second paints it with its secret colour
-  vertexShader: "attribute vec3 pickColor; varying vec3 vP;" +
-                "void main(){ vP = pickColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }",
-  fragmentShader: "varying vec3 vP; void main(){ gl_FragColor = vec4(vP, 1.0); }"
-}), SEAT_COUNT);
-pickMesh.frustumCulled = false;
-
-// ---- 9e. place and colour every seat
-const seatColors = new Float32Array(SEAT_COUNT * 3);    // remembers each seat's own colour (to undo the highlight)
+/* =====================================================================================
+   PART 6 - SURROUNDINGS (measured from the overview photo): plaza, ring road, tiled squares,
+   car parks, trees, then a city and hills further away
+   ===================================================================================== */
+await step("Planting trees and parking cars", 58);
+const outside = new THREE.Group(); scene.add(outside);
+const slab = (w, h, x, z, mat, y = .1) => { const m = flat(w, h, x, y, z, mat); outside.add(m); return m; };
+const treeSpots = [], carSpots = [];
 {
-  const helper = new THREE.Object3D();                  // a stand-in used to build each seat's position matrix
-  const color = new THREE.Color();
-  seats.forEach((s, i) => {
-    helper.position.set(s.x, s.y, s.z);
-    helper.rotation.set(0, s.yaw, 0);
-    helper.updateMatrix();
-    seatMesh.setMatrixAt(i, helper.matrix);
-    pickMesh.setMatrixAt(i, helper.matrix);
-
-    // colours like the photo: orange seats with a yellow band (2 rows low down, 1 row up high)
-    const yellow = (s.tier === 0 && (s.row === 9 || s.row === 10)) || (s.tier === 1 && s.row === 6);
-    color.setHex(yellow ? 0xf6c11f : (s.stand % 2 ? 0xe0561a : 0xe8681b));
-    seatMesh.setColorAt(i, color);
-    seatColors.set([color.r, color.g, color.b], i * 3);
-
-    // secret picking colour = seat number + 1 (0 means "nothing here") split over red, green and blue
-    const id = i + 1;
-    pickColors.setXYZ(i, ((id >> 16) & 255) / 255, ((id >> 8) & 255) / 255, (id & 255) / 255);
-  });
-  seatMesh.instanceMatrix.needsUpdate = true;   // tell the graphics card the data changed
-  pickMesh.instanceMatrix.needsUpdate = true;
-  seatMesh.instanceColor.needsUpdate = true;
+  // city ground: a street grid far away, grass and earth near the stadium
+  const g = new THREE.Mesh(new THREE.CircleGeometry(3400, 64).rotateX(-PI / 2).translate(0, -.12, 0), pbr({ color: 0x5b6b3c, roughness: .95 }, { color: `float dd=length(vP.xz); float ear=fbm(vP*.03),fi=vno(vP*1.3)*near(200.)+.5*(1.-near(200.)); diffuseColor.rgb=mix(vec3(.085,.125,.04),vec3(.22,.19,.11),smoothstep(.42,.72,ear))*(.7+.6*fi);
+    vec2 cg=vP.xz/90.; vec2 ce=abs(fract(cg)-.5)*90.; float far=smoothstep(300.,330.,max(abs(vP.x),abs(vP.z)*1.15)); float rd=1.-smoothstep(5.8,6.4,min(45.-ce.x,45.-ce.y)); float sw=1.-smoothstep(8.6,9.,min(45.-ce.x,45.-ce.y));
+    float lot=h31(vec3(floor(cg),1.)); vec3 lc=mix(diffuseColor.rgb,vec3(.30,.28,.25)*(.7+.5*ear),step(.28,lot)); vec3 ct=mix(mix(lc,vec3(.36,.35,.33),sw),vec3(.075,.077,.082)*(.8+.4*ear),rd); diffuseColor.rgb=mix(diffuseColor.rgb,ct,far*(1.-smoothstep(1500.,2100.,dd)));` })); g.receiveShadow = true; scene.add(g);
+  sweep([[58, .04], [100, .04]], MAT.paving, { parent: outside }).castShadow = false;
+  sweep([[100, .1], [114, .1]], MAT.road, { parent: outside }).castShadow = false;
+  sweep([[99.6, .04], [99.6, .24], [100, .24], [100, .05]].reverse(), MAT.concrete, { parent: outside }); sweep([[114, .24], [118, .24]], MAT.paving, { parent: outside }).castShadow = false;
+  [-1, 1].forEach(s => { slab(96, 118, s * 222, 0, MAT.tiles, .3); slab(12, 460, s * 281, 0, MAT.asphalt, .12); slab(116, 12, s * 226, 72, MAT.asphalt, .2); slab(116, 12, s * 226, -72, MAT.asphalt, .2);          // tiled squares and streets
+    [-1, 1].forEach(q => { slab(74, 66, s * 236, q * 116, MAT.asphalt, .16);                                                                                                                     // car parks
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 22; c++) if (rnd() < .72) carSpots.push([s * 236 + (c - 10.5) * 3.05, q * 116 + (r - 1.5) * 15 + (r % 2 ? 2.2 : -2.2), r % 2 ? 0 : PI]);
+      for (let i = 0; i < 44; i++) treeSpots.push([s * (196 + rnd() * 84), q * (156 + rnd() * 50)]); for (let i = 0; i < 16; i++) treeSpots.push([s * (190 + rnd() * 7), q * (84 + rnd() * 62)]); });
+    for (let i = 0; i < 24; i++) treeSpots.push([s * 272.5, (i - 11.5) * 9.3]); }); slab(700, 12, 0, 217, MAT.asphalt, .12); slab(700, 12, 0, -217, MAT.asphalt, .12);
+  // green islands with trees on the plaza (visible left and right on the photo)
+  const lawn = pbr({ color: 0x3e6a26, roughness: .95 }, { color: "diffuseColor.rgb*=.6+.8*fbm(vP*.9);" });
+  for (let k = 0; k < 16; k++) { const c = (k + .5) / 16; if (k % 4 === 0 || k % 4 === 3 || k % 2) { sweep([[88, .06], [88, .42], [94, .42], [94, .06]].map(a => a), lawn, { u0: c - .013, u1: c + .013, steps: 16, parent: outside }); for (let i = 0; i < 3; i++) { const p = P(c + (i - 1) * .009, 91); treeSpots.push([p.x, p.z, .75]); } } }
+  // white parking lines
+  instances(new THREE.PlaneGeometry(.12, 5).rotateX(-PI / 2), pbr({ color: 0xdedede, roughness: .8 }), 4 * 4 * 23, (i, m) => { const lot = floor(i / 92), r = floor(i % 92 / 23), c = i % 23; m.position.set((lot & 1 ? 1 : -1) * 236 + (c - 11) * 3.05, .2, (lot & 2 ? 1 : -1) * 116 + (r - 1.5) * 15 + (r % 2 ? 2.2 : -2.2)); }, { cast: false, parent: outside });
 }
-scene.add(seatMesh);
-
-// ---- 9f. the hidden picking picture: seats in secret colours, concrete in black
-const pickScene = new THREE.Scene();
-pickScene.background = new THREE.Color(0x000000);
-pickScene.add(pickMesh);
-const black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
-solids.forEach(m => pickScene.add(new THREE.Mesh(m.geometry, black)));   // walls hide the seats behind them
-const pickTarget = new THREE.WebGLRenderTarget(15, 15);                 // a tiny 15 x 15 pixel hidden screen
-const pickPixels = new Uint8Array(15 * 15 * 4);                         // where we read its colours back
-
-// pickSeat(mouseX, mouseY): returns the number of the seat under the mouse, or -1 for none.
-// It looks at a small 15 x 15 pixel square so you do not have to hit a tiny seat exactly.
-function pickSeat(mx, my) {
-  const dpr = renderer.getPixelRatio(), R = 7;                          // R = 7 pixels around the mouse
-  camera.setViewOffset(canvas.width, canvas.height, Math.floor(mx * dpr) - R, Math.floor(my * dpr) - R, 15, 15);
-  renderer.setRenderTarget(pickTarget);                                 // draw into the hidden screen
-  renderer.render(pickScene, camera);
-  renderer.setRenderTarget(null);                                       // back to the real screen
-  camera.clearViewOffset();
-  renderer.readRenderTargetPixels(pickTarget, 0, 0, 15, 15, pickPixels);
-  let best = -1, bestDistance = 1e9;
-  for (let y = 0; y < 15; y++) {
-    for (let x = 0; x < 15; x++) {
-      const o = (y * 15 + x) * 4;
-      const id = (pickPixels[o] << 16) | (pickPixels[o + 1] << 8) | pickPixels[o + 2];   // colour back to number
-      const d = (x - R) * (x - R) + (y - R) * (y - R);                                   // distance from the mouse
-      if (id > 0 && d < bestDistance) { bestDistance = d; best = id - 1; }               // keep the nearest seat
-    }
-  }
-  return best;
+// trees: ~80 small leaf cards placed on lumpy balls. Their normals point outwards, so the crown is lit like a round volume
+{
+  const lc = document.createElement("canvas"); lc.width = lc.height = 128; const x = lc.getContext("2d"); x.fillStyle = "#fff"; for (let i = 0; i < 46; i++) { const a = rnd() * TAU, r = sqrt(rnd()) * 46; x.save(); x.translate(64 + cos(a) * r, 64 + sin(a) * r); x.rotate(rnd() * TAU); x.beginPath(); x.ellipse(0, 0, 12, 5.5, 0, 0, TAU); x.fill(); x.restore(); }
+  const lt = new THREE.CanvasTexture(lc), p = [], n = [], uv = [], idx = [], c = V(), q = new THREE.Quaternion(), v = V();
+  const lumps = [[0, 5.6, 0, 2.3], [1.3, 4.6, .5, 1.7], [-1.2, 4.8, -.6, 1.7], [.2, 4.4, -1.4, 1.5], [-.3, 4.5, 1.4, 1.5]];
+  for (let i = 0; i < 84; i++) { const l = lumps[i % 5], a = rnd() * TAU, h = rnd() * 1.8 - .8, r = sqrt(max(0, 1 - h * h)); c.set(cos(a) * r, h, sin(a) * r); q.setFromEuler(new THREE.Euler(rnd() * TAU, rnd() * TAU, rnd() * TAU)); const o = V(l[0], l[1], l[2]).addScaledVector(c, l[3] * (.7 + .3 * rnd())), s = .75 + rnd() * .5, b = p.length / 3;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([e, f]) => { v.set(e * s, f * s, 0).applyQuaternion(q).add(o); p.push(v.x, v.y, v.z); const m = v.clone().sub(V(0, 4.3, 0)).normalize(); n.push(m.x, m.y, m.z); uv.push(e / 2 + .5, f / 2 + .5); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  for (let i = 0; i < 520; i++) { const a = rnd() * TAU, r = 300 + rnd() * 520; treeSpots.push([floor(cos(a) * r / 90) * 90 + (rnd() < .5 ? 10.5 : 79.5), sin(a) * r]); }
+  const T = treeSpots.map(t => ({ t, s: (t[2] || 1) * (.8 + rnd() * .75), r: rnd() * TAU })), put = (i, m) => { const e = T[i]; m.position.set(e.t[0], 0, e.t[1]); m.rotation.y = e.r; m.scale.setScalar(e.s); };
+  const leaf = pbr({ color: 0xffffff, roughness: .8, alphaMap: lt, alphaTest: .45, side: D2 }, { dry: 1, vert: "vec3 tp=instanceMatrix[3].xyz; transformed.xz+=vec2(sin(uTime*1.3+tp.x+position.y),cos(uTime*1.1+tp.z))*.05*max(0.,position.y-3.);", color: "diffuseColor.rgb*=(.55+.75*smoothstep(2.5,7.5,vP.y))*(.8+.5*vno(vP*.8));", normal: "if(!gl_FrontFacing) normal=-normal;", glow: "totalEmissiveRadiance+=diffuseColor.rgb*.04*(1.-uNight);" });
+  instances(g, leaf, T.length, (i, m) => { put(i, m); return pick([0x33511f, 0x3d5c22, 0x294619, 0x4c6229, 0x5b6a2c]); }, { parent: outside });
+  instances(new THREE.CylinderGeometry(.13, .24, 4.4, 6).translate(0, 2.2, 0), pbr({ color: 0x4a3524, roughness: .95 }), T.length, put, { parent: outside });
 }
-
-/* =====================================================================
-   10. LOCKING A SEAT AND THE VIEW FROM IT
-   ===================================================================== */
-
-const tag = document.getElementById("tag");           // the label at the bottom
-const backButton = document.getElementById("back");   // the "Back to stadium" button
-backButton.onclick = () => unlockSeat();
-
-let lockedSeat = -1;      // number of the locked seat, -1 = none
-let seatMode = false;     // true while we look from inside a seat
-let flight = null;        // the camera flight into the seat: { t: 0..1, from position, from turn, to position }
-let look = { yaw: 0, pitch: -0.12, base: 0 };   // where the spectator looks (left/right, up/down) and the starting direction
-let fov = 62;             // field of view in the seat (changes when you scroll)
-
-// lockSeat: highlight the seat in cyan, show its label and fly the camera into it
-function lockSeat(i) {
-  const s = seats[i];
-  lockedSeat = i;
-  seatMesh.setColorAt(i, new THREE.Color(0x00e0ff));  // cyan = locked
-  seatMesh.instanceColor.needsUpdate = true;
-
-  tag.innerHTML = "<b>Stand " + (s.stand + 1) + " &middot; " + STANDS[s.stand] + "</b> &middot; " + TIERS[s.tier].name +
-                  " &middot; Row " + String.fromCharCode(65 + s.row) + " &middot; Seat " + s.num +
-                  "<span>drag to look around, scroll to zoom</span>";
-  tag.style.display = "block";
-  backButton.style.display = "block";
-
-  camera.rotation.order = "YXZ";                       // turn left/right first, then up/down (natural head movement)
-  look.base = s.yaw; look.yaw = 0; look.pitch = -0.12; // start by looking at the pitch, slightly down
-  fov = 62;
-  flight = { t: 0, fromPos: camera.position.clone(), fromTurn: camera.quaternion.clone(),
-             toPos: new THREE.Vector3(s.x, s.y + 1.15, s.z) };   // 1.15 m up = eye height when seated
-  seatMode = true;
-  autoSpin = false;
+// cars: body, cabin with glass, wheels. Parked ones never move, 34 drive round the ring road
+const carBody = () => { const s = new THREE.Shape([[-2.15, .32], [2.15, .32], [2.2, .72], [1.25, .9], [-2.1, .95]].map(a => new THREE.Vector2(...a))); return new THREE.ExtrudeGeometry(s, { depth: 1.5, bevelEnabled: true, bevelSize: .1, bevelThickness: .1, bevelSegments: 1 }).translate(0, 0, -.75).rotateY(-PI / 2); };
+const cabin = (() => { const s = new THREE.Shape([[-1.75, .95], [.95, .92], [.25, 1.45], [-1.25, 1.47]].map(a => new THREE.Vector2(...a))); return new THREE.ExtrudeGeometry(s, { depth: 1.36, bevelEnabled: false }).translate(0, 0, -.68).rotateY(-PI / 2); })();
+const wheels = mergeGeometries([[-.8, 1.35], [.8, 1.35], [-.8, -1.35], [.8, -1.35]].map(([x, z]) => new THREE.CylinderGeometry(.34, .34, .22, 10).rotateZ(PI / 2).translate(x, .34, z)));
+const paint = pbr({ color: 0xffffff, roughness: .3, metalness: .35, clearcoat: 1, clearcoatRoughness: .06 }), carGlass = pbr({ color: 0x0b1114, roughness: .06, metalness: .5 }), tyre = pbr({ color: 0x111111, roughness: .9 }), carCols = [0xe9e9e9, 0xe9e9e9, 0xb9bdc1, 0x1a1c1f, 0x4a4f55, 0x8d1c1a, 0x1c3f6e, 0xc9a227];
+const lightsG = mergeGeometries([box(.34, .14, .06, -.6, .68, 2.24), box(.34, .14, .06, .6, .68, 2.24)]), lightsMat = new THREE.MeshBasicMaterial({ color: 0xfff1cf });
+const parked = (i, m) => { m.position.set(carSpots[i][0], .16, carSpots[i][1]); m.rotation.y = carSpots[i][2] + (rnd() - .5) * .04; };
+{ const c = carSpots.map(() => pick(carCols)); instances(carBody(), paint, carSpots.length, (i, m) => { parked(i, m); return c[i]; }, { parent: outside }); instances(cabin, carGlass, carSpots.length, parked, { parent: outside }); instances(wheels, tyre, carSpots.length, parked, { parent: outside }); }
+const TRAF = 34, traffic = Array.from({ length: TRAF }, (_, i) => ({ u: i / TRAF + rnd() * .012, dir: i % 2 ? 1 : -1, v: 9 + rnd() * 3 }));
+const moving = [instances(carBody(), paint, TRAF, () => pick(carCols), { parent: outside, cast: false }), instances(cabin, carGlass, TRAF, () => { }, { parent: outside, cast: false }), instances(wheels, tyre, TRAF, () => { }, { parent: outside, cast: false }), instances(lightsG, lightsMat, TRAF, () => { }, { parent: outside, cast: false })];
+moving.forEach(m => m.frustumCulled = false);
+// people walking on the plaza
+const WALK = 220, walkers = Array.from({ length: WALK }, () => ({ u: rnd(), d: 61 + rnd() * 26, dir: rnd() < .5 ? 1 : -1, v: .9 + rnd() * .6 })), walkMesh = instances(walkHi, fanMat, WALK, () => pick(shirts), { parent: outside, cast: false }); walkMesh.frustumCulled = false;
+function moveOutside(dt) {
+  traffic.forEach((c, i) => { c.u += c.dir * c.v * dt / 1010; const p = P(c.u, c.dir > 0 ? 110.3 : 103.7); tmp.position.set(p.x, .12, p.z); tmp.rotation.set(0, Math.atan2(-p.nz * c.dir, p.nx * c.dir), 0); tmp.scale.setScalar(1); tmp.updateMatrix(); moving.forEach(m => m.setMatrixAt(i, tmp.matrix)); });
+  walkers.forEach((w, i) => { w.u += w.dir * w.v * dt / 760; const p = P(w.u, w.d); tmp.position.set(p.x, .05, p.z); tmp.rotation.set(0, Math.atan2(-p.nz * w.dir, p.nx * w.dir), 0); tmp.scale.setScalar(1); tmp.updateMatrix(); walkMesh.setMatrixAt(i, tmp.matrix); });
+  moving.forEach(m => m.instanceMatrix.needsUpdate = true); walkMesh.instanceMatrix.needsUpdate = true;
+}
+moveOutside(0);
+// street lamps round the plaza, city blocks and hills
+ring(mergeGeometries([new THREE.CylinderGeometry(.08, .13, 9, 6).translate(0, 4.5, 97.5), box(.2, .12, 2, 0, 9, 98.4)]), MAT.steel, 72, 0, { parent: outside });
+const bulbs = ring(box(.42, .1, .9, 0, 8.9, 98.8), new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), 72, 0, { cast: false, parent: outside });
+{
+  const spots = []; for (let x = -13; x <= 12; x++) for (let z = -13; z <= 12; z++) { const cx = (x + .5) * 90, cz = (z + .5) * 90, r = Math.hypot(cx, cz); if (max(abs(cx), abs(cz) * 1.15) < 340 || r > 1230) continue; for (let i = 0; i < 4; i++) if (rnd() < .8) { const tall = rnd() < .12 && r > 480; spots.push([cx + (i & 1 ? 17 : -17), cz + (i & 2 ? 17 : -17), 18 + rnd() * 11, tall ? 45 + rnd() * 50 : 8 + rnd() * 20, 18 + rnd() * 11]); } }
+  instances(box(1, 1, 1, 0, .5, 0), pbr({ color: 0xffffff, roughness: .8 }, { dry: 1, vpars: "varying vec3 vNw;", vert: "vNw=normal;", pars: "varying vec3 vNw;", color: `float wall=step(abs(vNw.y),.5); vec2 wq=vec2((abs(vNw.x)>.5?vP.z:vP.x)/3.2,vP.y/3.3),wf=abs(fract(wq)-.5); float wn=wall*step(wf.x,.31)*step(wf.y,.3)*step(3.,vP.y); float wr=h31(vec3(floor(wq),floor(vP.x/60.)+floor(vP.z/60.)*7.));
+      wn*=1.-smoothstep(.3,.9,fwidth(wq.x)+fwidth(wq.y))*.6; diffuseColor.rgb*=mix(.55+.2*fbm(vP*.2),.8+.25*fbm(vP*.1),wall); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.06,.075)*(.6+wr),wn);`, rough: "roughnessFactor=mix(roughnessFactor,.12,wn);", glow: "totalEmissiveRadiance+=vec3(1.,.74,.42)*wn*step(.55,wr)*uNight*(.5+wr);" }), spots.length,
+    (i, m) => { const s = spots[i]; m.position.set(s[0], 0, s[1]); m.scale.set(s[2], s[3], s[4]); return pick([0xc9bfae, 0xb8ada0, 0xd8d2c6, 0xa2705a, 0x9a9da0, 0xc4a98a]); }, { parent: outside, cast: false });
+  const h = new THREE.PlaneGeometry(1, 1, 220, 8), a = h.attributes.position; for (let i = 0; i < a.count; i++) { const t = (a.getX(i) + .5) * TAU, r = 2300 + (a.getY(i) + .5) * 1000, k = sin((a.getY(i) + .5) * PI); a.setXYZ(i, cos(t) * r, k * (110 + 80 * sin(t * 5 + 1) + 60 * sin(t * 11 + r * .004) + 32 * sin(t * 27 + r * .01)) - 4, sin(t) * r); } h.computeVertexNormals();
+  scene.add(new THREE.Mesh(h, pbr({ color: 0x56663f, roughness: 1, side: D2 }, { dry: 1, color: "diffuseColor.rgb*=.6+.7*fbm(vP*.02);" })));
 }
 
-// unlockSeat: give the seat its colour back and return to the normal orbit view
-function unlockSeat() {
-  if (lockedSeat >= 0) {
-    seatMesh.setColorAt(lockedSeat, new THREE.Color(seatColors[lockedSeat * 3], seatColors[lockedSeat * 3 + 1], seatColors[lockedSeat * 3 + 2]));
-    seatMesh.instanceColor.needsUpdate = true;
-  }
-  lockedSeat = -1; seatMode = false; flight = null;
-  tag.style.display = "none"; backButton.style.display = "none";
-  camera.fov = 48; camera.updateProjectionMatrix(); camera.rotation.set(0, 0, 0);
-  orbit.theta = goal.theta = Math.atan2(camera.position.z, camera.position.x);   // continue from where we are
-  orbit.phi = goal.phi = 1.0; orbit.r = goal.r = 330;
+/* =====================================================================================
+   PART 7 - PARTICLE SYSTEMS. The graphics card moves every particle from a formula, so
+   thousands of them cost almost nothing.
+   ===================================================================================== */
+await step("Loading confetti and rain", 68);
+// burst particles: each one stores where and when it started and its speed
+function bursts(n, additive) {
+  const g = new THREE.BufferGeometry(), a = { position: 3, vel: 3, tint: 3, info: 3 };                  // info = birth time, life, size
+  for (const k in a) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n * a[k]).fill(k === "info" ? -99 : 0), a[k]));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uTime: U.time, uNight: U.night, uH: { value: 800 } },
+    vertexShader: `attribute vec3 vel,tint,info; uniform float uTime,uH; varying vec3 vC; varying float vA; void main(){ float t=uTime-info.x,l=info.y; vA=t<0.||t>l?0.:1.; float drag=${additive ? "1.4" : "1.1"}; vec3 p=position+vel*(1.-exp(-drag*t))/drag; p.y-=${additive ? "1.6*t*t" : "2.3*max(0.,t-.5)"};
+      ${additive ? "vA*=(1.-t/max(l,.1))*(.03+.97*smoothstep(.02,.45,t));" : "p.xz+=vec2(sin(t*2.+vel.x*9.),cos(t*1.7+vel.z*9.))*.7; vA*=smoothstep(l,l-1.,t);"} vC=tint*${additive ? "1." : "(.55+.45*abs(sin(t*9.+vel.x*20.)))"}; vec4 mv=viewMatrix*vec4(p,1.); gl_Position=vA>0.?projectionMatrix*mv:vec4(2,2,2,1); gl_PointSize=max(1.5,info.z*uH/-mv.z); }`,
+    fragmentShader: `uniform float uNight; varying vec3 vC; varying float vA; void main(){ ${additive ? "float d=length(gl_PointCoord-.5)*2.; float k=exp(-d*d*4.)*vA; gl_FragColor=vec4(vC*7.*k,k);" : "if(abs(gl_PointCoord.y-.5)>.33) discard; gl_FragColor=vec4(vC*mix(1.1,.6,uNight),vA);"} }` });
+  const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 6; scene.add(pts); let at = 0;
+  return { m, add(count, fill) { for (let i = 0; i < count; i++) { const o = fill(i); g.attributes.position.setXYZ(at, ...o.p); g.attributes.vel.setXYZ(at, ...o.v); g.attributes.tint.setXYZ(at, ...o.c); g.attributes.info.setXYZ(at, U.time.value + (o.delay || 0), o.life, o.size); at = (at + 1) % n; } for (const k in a) g.attributes[k].needsUpdate = true; } };
+}
+const confetti = bursts(6000, false), sparks = bursts(7000, true), rand = s => (Math.random() - .5) * 2 * s;
+function celebrate() {
+  const cs = [[.96, .5, .05], [.9, .9, .88], [.05, .32, .75], [.85, .08, .05]];
+  confetti.add(5000, i => { const p = P(Math.random(), 30); return { p: [p.x, 35, p.z], v: [-p.nx * (6 + Math.random() * 22) + rand(4), 2 + Math.random() * 9, -p.nz * (6 + Math.random() * 22) + rand(4)], c: cs[i % 4], life: 11 + Math.random() * 7, size: .2, delay: Math.random() * 1.6 }; });
+  for (let k = 0; k < (U.night.value > .3 ? 12 : 5); k++) { const p = P(Math.random(), 50), y = 80 + Math.random() * 50, c = pick(cs), dl = Math.random() * 5; sparks.add(420, () => { const a = Math.random() * TAU, h = Math.random() * 2 - 1, r = sqrt(1 - h * h), s = 30 + Math.random() * 9; return { p: [p.x, y, p.z], v: [cos(a) * r * s, h * s, sin(a) * r * s], c, life: 1.7 + Math.random() * .9, size: .7, delay: dl }; }); }
+}
+// particles that repeat for ever: smoke from the Kop End, floating dust, rain
+function loopPoints(n, vs, fs, u = {}, lines) { const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3).map(() => Math.random()); if (lines) for (let i = 0; i < n; i += 2) for (let k = 0; k < 3; k++) p[(i + 1) * 3 + k] = p[i * 3 + k]; g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("end", new THREE.BufferAttribute(new Float32Array(n).map((_, i) => i % 2), 1));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: U.time, uNight: U.night, uH: { value: 800 }, uK: { value: 0 }, ...u }, vertexShader: BOWL + "attribute float end; uniform float uTime,uH,uK,uNight; varying float vA; varying vec3 vR;" + vs, fragmentShader: NOISE + "uniform float uNight,uK,uTime; varying float vA; varying vec3 vR;" + fs });
+  const o = lines ? new THREE.LineSegments(g, m) : new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 5; scene.add(o); return o; }
+const smoke = loopPoints(150, `void main(){ vR=position; float l=fract(uTime*.05+position.x),s=floor(position.y*3.)-1.; vec3 p=vec3(s*17.+l*9.+sin(l*9.+position.z*6.)*l*3.,6.5+l*24.,-73.+l*15.); vA=uK*smoothstep(0.,.08,l)*(1.-l)*.34; vec4 mv=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv; gl_PointSize=(1.5+l*13.)*uH/-mv.z; }`,
+  `void main(){ vec2 q=gl_PointCoord-.5; float n=fbm(vec3(q*4.+vR.xy*20.,uTime*.12)); float a=smoothstep(.5,.05,length(q)+(n-.5)*.35); gl_FragColor=vec4(mix(vec3(.10,.30,.62),vec3(.75),.25+.3*n)*mix(.85,.25,uNight),a*vA); }`);
+const dust = loopPoints(900, `void main(){ vR=position; vec3 b=vec3(46.,26.,46.); vec3 p=mod(position*b+vec3(sin(uTime*.2+position.y*30.),uTime*.12,cos(uTime*.17+position.x*30.))-cameraPosition,b)-b*.5+cameraPosition; vec4 mv=viewMatrix*vec4(p,1.); vA=uK*(p.y>.3&&p.y<34.?1.:0.)*smoothstep(23.,8.,-mv.z)*smoothstep(1.,3.,-mv.z); gl_Position=projectionMatrix*mv; gl_PointSize=clamp(.02*uH/-mv.z,1.,4.); }`,
+  `void main(){ gl_FragColor=vec4(vec3(1.,.95,.82),vA*.42*smoothstep(.5,.1,length(gl_PointCoord-.5))); }`);
+const rain = loopPoints(14000, `void main(){ vR=position; vec3 b=vec3(60.,40.,60.); vec3 p=mod(position*b-vec3(0.,uTime*(20.+position.x*5.),0.)-cameraPosition,b)-b*.5+cameraPosition; float d=bowlD(p); vA=(p.y<0.||(d>32.&&d<76.&&p.y<37.))?0.:.22; p.y+=end*.75; p.x+=end*.06; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+  `void main(){ gl_FragColor=vec4(vec3(.75,.82,.9)*mix(.9,.4,uNight),vA); }`, {}, true); rain.visible = false;
+// grass blades: 26,000 real blades that follow the camera, only drawn when it is close to the pitch
+const blades = (() => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-.007, 0, 0, .007, 0, 0, 0, 1, 0], 3)); g.setAttribute("rn", new THREE.InstancedBufferAttribute(new Float32Array(26000 * 4).map(() => Math.random()), 4)); g.instanceCount = 26000;
+  const m = new THREE.ShaderMaterial({ side: D2, uniforms: { uTime: U.time, uL: { value: new THREE.Color(1, 1, 1) } }, vertexShader: `attribute vec4 rn; uniform float uTime; varying float vT,vS; void main(){ vec2 b=vec2(15.); vec2 c=mod(rn.xy*b-cameraPosition.xz,b)-b*.5+cameraPosition.xz; float a=rn.z*6.283; vec3 p=vec3(position.x*cos(a),position.y*(.03+.03*rn.w),position.x*sin(a)); p.xz+=position.y*vec2(cos(a*3.),sin(a*3.))*.018+position.y*.006*sin(uTime*2.+c.x);
+      p+=vec3(c.x,.06,c.y); vT=position.y; vS=sin(p.z/7.*3.14159)>0.?1.:.8; float f=smoothstep(7.4,4.,length(c-cameraPosition.xz)); p.y-=(1.-f)*.08; if(abs(c.x)>36.||abs(c.y)>55.) p.y=-9.; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+    fragmentShader: `uniform vec3 uL; varying float vT,vS; void main(){ gl_FragColor=vec4(mix(vec3(.018,.05,.008),vec3(.09,.19,.03),vT)*vS*uL,1.); }` }); const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); return o; })();
+
+/* =====================================================================================
+   PART 8 - THE MATCH: 22 players, a referee and a ball. Every body is 16 instanced shapes,
+   posed each frame with simple joint angles.
+   ===================================================================================== */
+await step("Warming up the players", 74);
+const TEAMS = [{ name: "Mumbai City FC", code: "MUM", kit: [0x5aa6df, 0xf2f2f2, 0x5aa6df], gk: 0x35b56a }, { name: "Bengaluru FC", code: "BEN", kit: [0x17306e, 0x17306e, 0xc8252c], gk: 0xe08a1e }];   // first match in js/data.js
+const SHAPE = [[0, 50], [-22, 34], [-8, 37], [8, 37], [22, 34], [-24, 14], [-8, 17], [8, 17], [24, 14], [-7, -4], [7, -4]];    // 4-4-2: x, distance from own goal line side
+const men = []; TEAMS.forEach((t, k) => SHAPE.forEach(([x, z], i) => men.push({ team: k, i, bx: x, bz: k ? z : -z, x: x, z: (k ? z : -z) * .6, vx: 0, vz: 0, yaw: 0, ph: rnd() * 6, kick: 0, joy: 0, skin: pick([0x8d5a3a, 0x6b4229, 0xa9744f, 0x4a2c1b]), kit: i ? t.kit : [t.gk, 0x15181c, t.gk] })));
+men.push({ team: 2, i: 0, bx: 0, bz: 0, x: 6, z: 8, vx: 0, vz: 0, yaw: 0, ph: 0, kick: 0, joy: 0, skin: 0x8d5a3a, kit: [0x111111, 0x111111, 0x111111] });
+const MEN = men.length, cloth = pbr({ color: 0xffffff, roughness: .75 }, { bowl: 1 }), skinM = pbr({ color: 0xffffff, roughness: .5 }, { bowl: 1 });
+const stick = new THREE.CapsuleGeometry(1, 1, 3, 9);                 // limb() stretches it between two joints
+const mk = (geo, mat, per) => { const m = new THREE.InstancedMesh(geo, mat, MEN * per); m.frustumCulled = false; m.receiveShadow = true; m.per = per; scene.add(m); return m; };
+const unit = new THREE.CylinderGeometry(1, 1, 1, 9, 1), BODY = { torso: mk(new THREE.SphereGeometry(1, 12, 9), cloth, 2), head: mk(new THREE.SphereGeometry(1, 12, 9), skinM, 1), hair: mk(new THREE.SphereGeometry(1, 10, 6, 0, TAU, 0, 1.7), skinM, 1), limb: mk(mergeGeometries([unit.toNonIndexed(), new THREE.SphereGeometry(1, 8, 6).scale(1, .16, 1).translate(0, .5, 0).toNonIndexed(), new THREE.SphereGeometry(1, 8, 6).scale(1, .16, 1).translate(0, -.5, 0).toNonIndexed()]), cloth, 10), boot: mk(box(.09, .08, .26, 0, 0, .06), cloth, 2) };
+men.forEach((m, i) => { const c = (b, k, h) => BODY[b].setColorAt(i * BODY[b].per + k, col.setHex(h)); c("torso", 0, m.kit[0]); c("torso", 1, m.kit[1]); c("head", 0, m.skin); c("hair", 0, 0x0d0a08);
+  [m.kit[0], m.kit[0], m.skin, m.skin, m.kit[1], m.kit[1], m.skin, m.skin, m.kit[2], m.kit[2]].forEach((h, k) => c("limb", k, h)); c("boot", 0, i % 3 ? 0xf3f3f3 : 0xf6d32d); c("boot", 1, i % 3 ? 0xf3f3f3 : 0xf6d32d); });
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), sv = V(), mv = V(), dv = V();
+function limb(slot, a, b, r) { dv.copy(b).sub(a); const L = dv.length(); qa.setFromUnitVectors(Y, dv.divideScalar(L)); mtx.compose(mv.copy(a).add(b).multiplyScalar(.5), qa, sv.set(r, L, r)); BODY.limb.setMatrixAt(slot, mtx); }
+function pose(m, i) {
+  const sp = Math.hypot(m.vx, m.vz), r = clamp(sp / 6.5, 0, 1), f = V(sin(m.yaw), 0, cos(m.yaw)), s = V(f.z, 0, -f.x), at = (o, a, b, c) => o.clone().addScaledVector(s, a).addScaledVector(Y, b).addScaledVector(f, c), hop = m.joy > 0 ? abs(sin(m.ph * 1.5)) * .45 : 0;
+  const hip = V(m.x, .92 - .05 * r + abs(sin(m.ph)) * .05 * r + hop, m.z), chest = at(hip, 0, .43, .05 + .13 * r), neck = at(chest, 0, .17, .02 + .03 * r); qb.setFromAxisAngle(Y, m.yaw); qa.setFromAxisAngle(V(1, 0, 0), .1 + .25 * r); qb.multiply(qa);
+  const put = (b, k, p, x, y, z) => { mtx.compose(p, qb, sv.set(x, y, z)); BODY[b].setMatrixAt(i * BODY[b].per + k, mtx); };
+  put("torso", 0, at(hip, 0, .3, .03 + .08 * r), .2, .33, .135); put("torso", 1, at(hip, 0, .0, 0), .185, .15, .145); const hd = at(neck, 0, .16, .03); put("head", 0, hd, .095, .125, .11); put("hair", 0, at(hd, 0, .02, -.012), .102, .125, .116);
+  for (let k = 0; k < 2; k++) { const e = k ? 1 : -1, c = m.ph + k * PI; let a = sin(c) * (.12 + .72 * r), n = .12 + max(0, -cos(c)) * 1.5 * r; if (m.kick > 0 && k) { a = lerp(-.7, 1.1, 1 - m.kick); n = m.kick * 1.1; }
+    const h = at(hip, e * .1, -.06, 0), kn = at(h, 0, -.43 * cos(a), .43 * sin(a)), b = a - n, an = at(kn, 0, -.42 * cos(b), .42 * sin(b)), sock = at(kn, 0, -.12 * cos(b), .12 * sin(b)), mid = kn.clone().lerp(h, .42), B = i * 10;
+    limb(B + 4 + k, h, mid, .098); limb(B + 6 + k, mid, kn, .068); limb(B + 8 + k, sock, an, .056); tmp.position.copy(an); tmp.rotation.set(clamp(-b * .6, -.5, .9), m.yaw, 0, "YXZ"); tmp.scale.setScalar(1); tmp.updateMatrix(); BODY.boot.setMatrixAt(i * 2 + k, tmp.matrix);
+    const w = m.joy > 0 ? 2.7 : -sin(c) * (.15 + .75 * r), sh = at(chest, e * .21, .1, 0), el = at(sh, e * .07, -.27 * cos(w), .27 * sin(w)), w2 = w + (m.joy > 0 ? .2 : .35 + 1.1 * r), ha = at(el, 0, -.25 * cos(w2), .25 * sin(w2)); limb(B + k, sh, el, .055); limb(B + 2 + k, el, ha, .041); }
+  mtx.compose(mv.set(m.x + shadowDir.x * .5, .085 + i * .0004, m.z + shadowDir.z * .5), qa.setFromAxisAngle(Y, Math.atan2(shadowDir.x, shadowDir.z)), sv.set(.85, 1, .85 + min(3.4, Math.hypot(shadowDir.x, shadowDir.z)) * 1.1)); blobs.setMatrixAt(i, mtx);
+}
+// soft contact shadows for the moving players (the big shadow picture only holds things that stand still)
+const shadowDir = V(), blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { k: { value: .6 } }, vertexShader: "varying vec2 v; void main(){ v=uv-.5; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }", fragmentShader: "uniform float k; varying vec2 v; void main(){ gl_FragColor=vec4(0.,.01,0.,k*smoothstep(.5,.08,length(v))); }" }), MEN + 1); blobs.frustumCulled = false; blobs.renderOrder = 1; scene.add(blobs);
+// ball: white with black pentagon patches (the 12 corners of an icosahedron)
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(.115, 28, 20), pbr({ color: 0xffffff, roughness: .35 }, { dry: 1, vpars: "varying vec3 vL;", vert: "vL=normalize(position);", pars: "varying vec3 vL;", color: "vec3 q=abs(vL); float g=1.618,k=max(max(dot(q,vec3(0,1,g)),dot(q,vec3(1,g,0))),dot(q,vec3(g,0,1)))/1.902; diffuseColor.rgb=mix(vec3(.9),vec3(.03),smoothstep(.93,.94,k));" })); scene.add(ballMesh);
+const ball = { x: 0, y: .115, z: 0, own: 9, fly: null }, match = { score: [0, 0], clock: 0, pause: 0, hold: 1.2, last: 0 };
+function passTo(to, shot) { const a = men[ball.own], d = Math.hypot(to.x - ball.x, to.z - ball.z); a.kick = 1; ball.fly = { x0: ball.x, z0: ball.z, x1: to.x, z1: to.z, t: 0, T: d / (shot ? 25 : 15), h: shot ? .4 + Math.random() * 1.6 : d > 24 ? d * .13 : .15, who: to.who, shot }; match.last = a.team; ball.own = -1; }
+function kickOff(team) { men.forEach(m => { m.joy = 0; }); ball.x = ball.z = 0; ball.y = .115; ball.fly = null; ball.own = team * 11 + 9; men[ball.own].x = .3; men[ball.own].z = 0; match.hold = 1.5; }
+function playMatch(dt) {
+  match.clock += dt * 6; if (match.clock > 5400) { match.clock = 0; match.score = [0, 0]; }
+  if (match.pause > 0) { match.pause -= dt; if (match.pause <= 0) { kickOff(1 - match.scorer); paintAds(); U.cheer.target = 0; } }
+  else if (ball.fly) { const f = ball.fly; f.t += dt / f.T; const k = min(1, f.t); ball.x = lerp(f.x0, f.x1, k); ball.z = lerp(f.z0, f.z1, k); ball.y = .115 + 4 * f.h * k * (1 - k);
+    if (f.t >= 1) { ball.fly = null; if (f.shot && f.shot.goal) goal(match.last); else { ball.own = f.who; match.hold = .5 + Math.random() * 1.6; } } }
+  else { const o = men[ball.own], dir = o.team ? -1 : 1; ball.x = lerp(ball.x, o.x + sin(o.yaw) * .5, min(1, dt * 9)); ball.z = lerp(ball.z, o.z + cos(o.yaw) * .5, min(1, dt * 9)); ball.y = .115; match.hold -= dt;
+    if (match.hold < 0) { const goalZ = 52.5 * dir, near = abs(goalZ - o.z); if (near < 24 && abs(o.x) < 20 && Math.random() < .7) { const g = Math.random() < .38, keeper = (1 - o.team) * 11; passTo(g ? { x: rand(3), z: goalZ + dir * 1.5, who: keeper } : { x: men[keeper].x, z: men[keeper].z, who: keeper }, { goal: g }); if (!g) { U.cheer.target = .45; setTimeout(() => { if (match.pause <= 0) U.cheer.target = 0; }, 1500); } }
+      else { const steal = Math.random() < .16, list = men.filter(m => m.team === (steal ? 1 - o.team : o.team) && m !== o && m.i).map(m => ({ m, s: Math.hypot(m.x - o.x, m.z - o.z) })).filter(q => q.s > 6 && q.s < 38).map(q => ({ m: q.m, s: -abs(q.s - 16) + (q.m.z - o.z) * dir * .7 + Math.random() * 16 })).sort((a, b) => b.s - a.s); const t = (list[0] || { m: men[o.team * 11 + 6] }).m; passTo({ x: t.x + t.vx * .6, z: t.z + t.vz * .6, who: men.indexOf(t) }); } } }
+  men.forEach((m, i) => { let tx, tz, v = 5.2;                                       // where does this player want to be?
+    if (match.pause > 0 && m.team === match.scorer) { m.joy = m.i ? 1 : 0; tx = 26 + m.i; tz = (m.team ? -1 : 1) * 40 + m.i * .8; } else if (match.pause > 0) { tx = m.bx * .8; tz = m.bz * .6; v = 2; }
+    else if (m.team === 2) { tx = ball.x + 8; tz = ball.z - 7; v = 5; } else if (i === ball.own) { tx = m.x + (0 - m.x) * .3 + sin(match.clock * .02 + i) * 6; tz = m.z + (m.team ? -1 : 1) * 12; v = 4.4; } else if (ball.fly && ball.fly.who === i && !ball.fly.shot) { tx = ball.fly.x1; tz = ball.fly.z1; v = 7; }
+    else if (!m.i) { tx = clamp(ball.x * .15, -3.2, 3.2); tz = m.bz / 50 * 50.5; v = 3; } else { const adv = clamp(ball.z * .55, -24, 24); tx = m.bx * .92 + ball.x * .28 + sin(match.clock * .017 + i * 2) * 2.5; tz = m.bz * .75 + adv + cos(match.clock * .013 + i) * 2.5; const o = men[ball.own]; if (o && o.team !== m.team) { const d = Math.hypot(m.x - o.x, m.z - o.z); if (d < 11 && m.i % 3 === 1) { tx = o.x + 1.2; tz = o.z + (m.team ? 1.4 : -1.4); v = 5.6; } } }
+    tx = clamp(tx, -33.5, 33.5); tz = clamp(tz, -51.8, 51.8); const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz), want = min(v, d * 1.4), k = min(1, dt * 3.2); m.vx += ((d > .1 ? dx / d * want : 0) - m.vx) * k; m.vz += ((d > .1 ? dz / d * want : 0) - m.vz) * k; m.x += m.vx * dt; m.z += m.vz * dt;
+    const sp = Math.hypot(m.vx, m.vz), yw = sp > .6 ? Math.atan2(m.vx, m.vz) : Math.atan2(ball.x - m.x, ball.z - m.z); m.yaw += Math.atan2(sin(yw - m.yaw), cos(yw - m.yaw)) * min(1, dt * 7); m.ph += dt * (1.5 + sp * 1.75); m.kick = max(0, m.kick - dt * 3.4); pose(m, i); });
+  for (const b in BODY) BODY[b].instanceMatrix.needsUpdate = true; const lift = ball.y - .115; mtx.compose(mv.set(ball.x + shadowDir.x * lift, .1, ball.z + shadowDir.z * lift), qa.identity(), sv.set(.34, 1, .34)); blobs.setMatrixAt(MEN, mtx); blobs.instanceMatrix.needsUpdate = true;
+  ballMesh.rotation.x += (ball.z - ballMesh.position.z) / .115; ballMesh.rotation.z -= (ball.x - ballMesh.position.x) / .115; ballMesh.position.set(ball.x, ball.y + .05, ball.z);
+}
+function goal(team) { match.score[team]++; match.scorer = team; match.pause = 9; U.cheer.target = 1; paintAds(true); celebrate(); sound.cheer(); toast("Goal for " + TEAMS[team].name); drawScore(); }
+const clockText = () => String(floor(match.clock / 60)).padStart(2, "0") + ":" + String(floor(match.clock % 60)).padStart(2, "0");
+function drawScore() {                                                    // paints the two giant screens and the top bar
+  sx.fillStyle = "#06170F"; sx.fillRect(0, 0, 1024, 384); sx.fillStyle = "#F5B93F"; sx.fillRect(0, 0, 1024, 58); sx.fillStyle = "#0D2A20"; sx.font = "800 34px Archivo, Arial"; sx.textBaseline = "middle"; sx.textAlign = "left"; sx.fillText("VISTARA", 26, 31); sx.textAlign = "right"; sx.fillText(clockText(), 998, 31);
+  sx.textAlign = "center"; sx.fillStyle = "#fff"; if (match.pause > 0) { sx.fillStyle = "#F5B93F"; sx.font = "800 170px Archivo, Arial"; sx.fillText("GOAL!", 300, 190, 560); sx.fillStyle = "#fff"; sx.font = "700 36px Archivo, Arial"; sx.fillText(TEAMS[match.scorer].name, 300, 320, 560); }
+  else { sx.font = "800 62px Archivo, Arial"; sx.fillText(TEAMS[0].code, 130, 150); sx.fillText(TEAMS[1].code, 470, 150); sx.font = "800 150px Archivo, Arial"; sx.fillText(match.score[0], 130, 278); sx.fillText(match.score[1], 470, 278); sx.fillStyle = "#F5B93F"; sx.fillRect(286, 262, 30, 10); }
+  const X = z => 806 + z * 3.4, Z = x => 220 + x * 3.9; sx.fillStyle = "#1f6a2c"; sx.fillRect(X(-52.5), Z(-34), 105 * 3.4, 68 * 3.9); sx.strokeStyle = "rgba(255,255,255,.75)"; sx.lineWidth = 3; sx.strokeRect(X(-52.5), Z(-34), 105 * 3.4, 68 * 3.9); sx.beginPath(); sx.moveTo(X(0), Z(-34)); sx.lineTo(X(0), Z(34)); sx.stroke(); sx.beginPath(); sx.arc(X(0), Z(0), 32, 0, TAU); sx.stroke();
+  men.forEach(m => { if (m.team > 1) return; sx.fillStyle = m.team ? "#ff5a50" : "#8fd0ff"; sx.beginPath(); sx.arc(X(m.z), Z(m.x), 7, 0, TAU); sx.fill(); }); sx.fillStyle = "#F5B93F"; sx.beginPath(); sx.arc(X(ball.z), Z(ball.x), 6, 0, TAU); sx.fill(); scrTex.needsUpdate = true;
+  $("score").innerHTML = `${TEAMS[0].name} <b>${match.score[0]} - ${match.score[1]}</b> ${TEAMS[1].name} &nbsp;${clockText()}`;
 }
 
-/* =====================================================================
-   11. CAMERA, MOUSE AND THE ANIMATION LOOP
-   ===================================================================== */
+/* =====================================================================================
+   PART 9 - LIGHT: physical sky, sun, night, weather and global illumination
+   ===================================================================================== */
+await step("Painting the sky", 82);
+const sky = new Sky(); sky.scale.setScalar(6000); sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
+const SK = sky.material.uniforms; Object.assign(SK, { uTime: U.time, uNight: U.night, uCover: { value: .4 }, uLit: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uDisk: { value: 1 }, uGrey: { value: 0 } });
+SK.turbidity.value = 2; SK.rayleigh.value = 2.1; SK.mieCoefficient.value = .004; SK.mieDirectionalG.value = .78;
+// the library sky gives the blue and the sun; clouds and stars are added here
+sky.material.fragmentShader = sky.material.fragmentShader.replace("void main() {", NOISE + "uniform float uTime,uNight,uCover,uDisk,uGrey; uniform vec3 uLit,uShade;\nvoid main() {").replace("gl_FragColor = vec4( retColor, 1.0 );", `
+  vec3 rc=min(retColor,vec3(mix(1.3,60.,uDisk))); rc=mix(rc,vec3(dot(rc,vec3(.33)))*vec3(.92,.97,1.04),uGrey); float el=max(direction.y,0.);
+  vec3 nt=mix(vec3(.085,.075,.075),vec3(.010,.017,.038),smoothstep(0.,.5,el)); vec3 sp=direction*190.; float star=step(.9955,h31(floor(sp)))*smoothstep(.45,.0,length(fract(sp)-.5))*h31(floor(sp)+3.); nt+=star*vec3(.75,.85,1.)*smoothstep(.05,.3,el)*(1.-uGrey); rc=mix(rc,nt,uNight);
+  if(direction.y>.005){ vec2 cp=direction.xz/(direction.y+.16)*1.25; vec3 wv=vec3(cp+uTime*.0035,uTime*.004); float c=fbm(wv*1.1)+.42*(fbm(wv*3.7+9.)-.5)+.16*(fbm(wv*11.)-.5); float lo=1.-uCover,cv=smoothstep(lo-.18,lo+.16,c),core=smoothstep(lo-.05,lo+.38,c);
+    float edge=pow(max(cosTheta,0.),10.); vec3 cc=mix(uLit*(1.+.4*edge*(1.-core)),uShade,core*.85); rc=mix(rc,cc,cv*smoothstep(.005,.16,direction.y)*.95); }
+  gl_FragColor=vec4(max(rc,0.),1.);`);
+sky.material.vertexShader = sky.material.vertexShader.replace("gl_Position.z = gl_Position.w;", "gl_Position.z = gl_Position.w * .999999;");
+const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), envSky = new THREE.Mesh(sky.geometry, sky.material), envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-PI / 2).translate(0, -6, 0), new THREE.MeshBasicMaterial()); envSky.scale.setScalar(1500); envScene.add(envSky, envGround);
+const probeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false }), probeCam = new THREE.CubeCamera(.5, 3500, probeRT); probeCam.position.set(0, 9, 0); scene.add(probeCam);
+sun.castShadow = true; sun.shadow.bias = -.0004; sun.shadow.normalBias = .12; Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 50, far: 900 });
+const state = { hour: 16.1, weather: "clear", crowd: true, sound: false }, W = { clear: { fog: .00055, cover: .31, grey: 0, sun: 1, wet: 0, amb: 1 }, mist: { fog: .0042, cover: .45, grey: .3, sun: .85, wet: .25, amb: 1.05 }, rain: { fog: .0022, cover: .95, grey: .92, sun: .12, wet: 1, amb: .8 } };
+const A = { sunDir: V(), sunCol: new THREE.Color(), amb: new THREE.Color(), fog: .001, exposure: .6 };           // values handed to the fog and picture passes
+let envSkyRT, envBowlRT;
+function setLight() {
+  const h = state.hour, w = W[state.weather], el = Math.sin((h - 6) / 12 * PI) * 64, a = (h - 6) / 12 * PI, e = el * PI / 180;      // the sun: up in the east, high in the south, down in the west
+  A.sunDir.set(cos(a) * cos(e), sin(e), max(.18, .55 - .2 * cos(2 * a)) * cos(e)).normalize(); const day = smooth(-3, 9, el), low = 1 - smooth(4, 38, el); U.night.value = 1 - smooth(-5, 4, el);
+  A.sunCol.setRGB(1, lerp(.95, .60, low), lerp(.88, .30, low)); sun.color.copy(A.sunCol); sun.intensity = 5.4 * day * w.sun * lerp(1, .72, low); sun.position.copy(A.sunDir).multiplyScalar(400); sun.castShadow = sun.intensity > .02;
+  SK.sunPosition.value.copy(A.sunDir); SK.uCover.value = w.cover; SK.uGrey.value = w.grey; SK.uLit.value.copy(A.sunCol).lerp(col.set(1, 1, 1), .35).multiplyScalar(lerp(.012, 1.25, day) * lerp(1, .5, w.grey)); SK.uShade.value.setRGB(.42, .47, .55).multiplyScalar(lerp(.02, .95, day) * lerp(1, .62, w.grey));
+  floods.forEach(f => f.intensity = 250 * smooth(.05, .8, U.night.value) + (state.weather === "rain" ? 60 : 0)); const lit = max(U.night.value, state.weather === "rain" ? .5 : 0); MAT.lamp.color.setScalar(lerp(.9, 16, lit)); bulbs.material.color.set(0xffd9a0).multiplyScalar(lerp(.4, 6, U.night.value)); lightsMat.color.set(0xfff1cf).multiplyScalar(lerp(.6, 7, U.night.value));
+  ledMat.emissiveIntensity = lerp(1.5, .95, U.night.value); scrMat.emissiveIntensity = lerp(1.5, .85, U.night.value); U.wet.value = w.wet; rain.visible = state.weather === "rain"; dust.material.uniforms.uK.value = state.weather === "rain" ? 0 : 1; smoke.material.uniforms.uK.value = state.crowd ? 1 : 0;
+  A.fog = w.fog; A.amb.setRGB(.50, .62, .80).multiplyScalar(day * w.amb).add(col.setRGB(.012, .015, .022)); if (low > .3 && w.grey < .5) A.amb.lerp(col.setRGB(.62, .47, .36).multiplyScalar(day), .4 * low); A.exposure = lerp(lerp(.82, 1.0, low), .92, U.night.value) * (state.weather === "rain" ? 1.25 : 1);
+  const t = max(.05, A.sunDir.y); shadowDir.set(-A.sunDir.x / t, 0, -A.sunDir.z / t).multiplyScalar(day); if (shadowDir.length() > 3) shadowDir.setLength(3); blobs.material.uniforms.k.value = .28 + .4 * day * w.sun; blades.material.uniforms.uL.value.copy(A.sunCol).multiplyScalar(sun.intensity * .55 + 1.6 * U.night.value).add(A.amb);
+  sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; giDirty = .15;
+}
+let giDirty = 0;
+// global illumination: 1) the sky lights the stadium, 2) the lit stadium is photographed in all directions,
+// 3) that picture lights the stadium again. Orange light from the seats and green light from the grass appear by themselves
+function bakeGI() {
+  const day = 1 - U.night.value; envGround.material.color.setRGB(.13, .13, .09).multiplyScalar(day * 1.6 + .03); SK.uDisk.value = 0; const os = envSkyRT, ob = envBowlRT; envSkyRT = pmrem.fromScene(envScene, 0, 1, 4000); scene.environment = envSkyRT.texture; if (!ob) bowlMats.forEach(m => m.envMap = envSkyRT.texture);
+  const hid = [rain, dust, smoke, confetti.m, blobs].filter(o => o.isObject3D && o.visible); hid.forEach(o => o.visible = false);
+  for (let bounce = 0; bounce < (ob ? 1 : 2); bounce++) { probeCam.update(renderer, scene); const p = envBowlRT; envBowlRT = pmrem.fromCubemap(probeRT.texture); bowlMats.forEach(m => { m.envMap = envBowlRT.texture; m.envMapIntensity = 1.12; }); if (p && p !== ob) p.dispose(); }
+  hid.forEach(o => o.visible = true); SK.uDisk.value = 1; if (os) os.dispose(); if (ob) ob.dispose();
+}
 
-// The outside view is an "orbit": the camera sits on a ball around the stadium and always looks at its middle.
-//   theta : angle round the stadium     phi : angle from straight up (0) to the horizon (1.57)
-//   r     : distance from the middle
-// "orbit" is what is shown now; "goal" is where the mouse wants it. Each frame orbit glides towards goal (smooth).
-const orbit = { theta: Math.PI / 2, phi: 1.0, r: 330 };
-const goal  = { theta: Math.PI / 2, phi: 1.0, r: 330 };
-let autoSpin = true;      // slowly turns until you touch the screen for the first time
+/* =====================================================================================
+   PART 10 - PICTURE PIPELINE. Scene -> ambient occlusion -> volumetric fog -> bloom -> film look
+   ===================================================================================== */
+let quality = 2;                                               // 0 low, 1 medium, 2 high (lowered by itself if the computer is slow)
+const HF = { type: THREE.HalfFloatType, depthBuffer: false }, rtAO = new THREE.WebGLRenderTarget(4, 4, HF), rtFog = new THREE.WebGLRenderTarget(4, 4, HF), rtMix = new THREE.WebGLRenderTarget(4, 4, HF); let rtMain, bloom;
+const full = new FullScreenQuad(), pass = (fs, u) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: u, vertexShader: "varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,1.,1.); }", fragmentShader: "varying vec2 v;\n" + fs });
+const G = { tD: { value: null }, iP: { value: new THREE.Matrix4() }, cW: { value: new THREE.Matrix4() }, pr: { value: new THREE.Matrix4() } };
+const POS = "uniform sampler2D tD; uniform mat4 iP,cW,pr; vec3 vpos(vec2 q){ vec4 p=iP*vec4(vec3(q,textureLod(tD,q,0.).r)*2.-1.,1.); return p.xyz/p.w; } float ign(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); }";
+// ambient occlusion: corners and gaps get less light. 14 nearby points are tested for every pixel
+const aoPass = pass(POS + `void main(){ float z=textureLod(tD,v,0.).r; vec3 p=vpos(v); if(z>.99999){ gl_FragColor=vec4(1.,9999.,0.,1.); return; } vec2 e=1./vec2(textureSize(tD,0));
+    vec3 a=vpos(v+vec2(e.x,0.))-p,b=p-vpos(v-vec2(e.x,0.)),c=vpos(v+vec2(0.,e.y))-p,d=p-vpos(v-vec2(0.,e.y)); vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
+    float R=clamp(-p.z*.03,.5,5.),sr=min(.12,R*pr[1][1]/-p.z*.5),j=ign()*6.283,o=0.; vec2 asp=vec2(e.x/e.y,1.);
+    for(int i=0;i<14;i++){ float f=(float(i)+.5)/14.,t=j+float(i)*2.4; vec3 q=vpos(v+vec2(cos(t),sin(t))*asp*sr*sqrt(f))-p; float l=length(q); o+=max(0.,dot(n,q)/(l+.001)-.08)*smoothstep(R*1.6,R*.3,l); }
+    gl_FragColor=vec4(clamp(1.-o/14.*2.1,0.,1.),-p.z,0.,1.); }`, G);
+// volumetric fog: walk along the view ray in 30 steps; at each step ask the shadow map if the sun reaches that point
+const FU = { ...G, tS: { value: null }, sM: { value: new THREE.Matrix4() }, sunD: { value: A.sunDir }, sunC: { value: V() }, amb: { value: A.amb }, dens: { value: 0 }, uTime: U.time, uNight: U.night, lamps: { value: lampGroups }, useS: { value: 1 } };
+const fogPass = pass("#include <packing>\n" + NOISE + POS + `uniform sampler2D tS; uniform mat4 sM; uniform vec3 sunD,sunC,amb,lamps[12]; uniform float dens,uTime,uNight,useS;
+    float lit(vec3 p){ vec4 s=sM*vec4(p,1.); s.xyz/=s.w; if(useS<.5||any(lessThan(s.xyz,vec3(0.)))||any(greaterThan(s.xyz,vec3(1.)))) return 1.; return step(s.z-.002,unpackRGBAToDepth(textureLod(tS,s.xy,0.))); }
+    void main(){ vec3 vp=vpos(v),o=cW[3].xyz,w=(cW*vec4(vp,1.)).xyz-o; float L=length(w),far=min(L,900.); vec3 d=w/L; float c=dot(d,sunD),hg=.0796*(1.-.36)/pow(1.36-1.2*c,1.5)*1.7+.04; vec3 S=vec3(0.); float T=1.,j=ign(),pt=0.;
+      for(int i=0;i<30;i++){ float f=(float(i)+j)/30.,t=far*f*f*(.35+.65*f); vec3 p=o+d*t; float dt=max(t-pt,0.); pt=t; float r=dens*exp(-max(p.y,0.)/55.)*(.45+1.1*vno(p*.028+vec3(uTime*.05,0.,uTime*.03))); float e=exp(-r*dt); vec3 Li=amb*.62+sunC*hg*lit(p); S+=T*(1.-e)*Li; T*=e; }
+      if(uNight>.02) for(int i=0;i<12;i++){ vec3 q=lamps[i]-o; float b=dot(q,d),h=sqrt(max(dot(q,q)-b*b,.6)); S+=vec3(.8,.9,1.)*uNight*(dens*9.+.006)*(atan((far-b)/h)-atan(-b/h))/h*2.; }
+      gl_FragColor=vec4(S,T); }`, FU);
+const mixPass = pass("uniform sampler2D tC,tA,tF,tD; uniform float ex,on; uniform mat4 iP; void main(){ vec4 c=textureLod(tC,v,0.); if(on>.5){ vec2 e=1./vec2(textureSize(tA,0)); float z=textureLod(tD,v,0.).r; vec4 q=iP*vec4(0.,0.,z*2.-1.,1.); float dz=-q.z/q.w,s=0.,k=0.; vec4 f=vec4(0.); for(int x=-1;x<=2;x++) for(int y=-1;y<=2;y++){ vec2 u=v+(vec2(x,y)-.5)*e; vec2 a=textureLod(tA,u,0.).rg; float w=1./(1.+60.*abs(a.g-dz)/max(dz,1.)); s+=a.r*w; k+=w; f+=textureLod(tF,u,0.); } f/=16.; c.rgb=c.rgb*mix(1.,s/k,.85)*f.a+f.rgb; } gl_FragColor=vec4(min(c.rgb*ex,vec3(60.)),1.); }", { tC: { value: null }, tA: { value: rtAO.texture }, tF: { value: rtFog.texture }, tD: G.tD, iP: G.iP, ex: { value: 1 }, on: { value: 1 } });
+// film look: ACES tone curve, slight contrast and colour, darker corners, fine grain
+const filmPass = pass(`uniform sampler2D tC; uniform float uTime,vig; vec3 aces(vec3 c){ c=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*c; c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.); }
+    void main(){ vec3 c=textureLod(tC,v,0.).rgb; c=aces(c*1.35); c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,1.08); c=mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c)); vec2 q=v-.5; c*=1.-dot(q,q)*vig; c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.011; gl_FragColor=vec4(c,1.); }`, { tC: { value: rtMix.texture }, uTime: U.time, vig: { value: .42 } });
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = min(devicePixelRatio, [1, 1.25, 1.75][quality]) * (window.SCALE || 1), pw = floor(w * dpr), ph = floor(h * dpr); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (rtMain) { rtMain.depthTexture.dispose(); rtMain.dispose(); }
+  rtMain = new THREE.WebGLRenderTarget(pw, ph, { type: THREE.HalfFloatType, samples: quality ? 4 : 0, depthTexture: new THREE.DepthTexture(pw, ph, THREE.UnsignedIntType) }); [rtAO, rtFog].forEach(r => r.setSize(pw >> 1, ph >> 1)); rtMix.setSize(pw, ph); if (bloom) bloom.dispose(); bloom = new UnrealBloomPass(new THREE.Vector2(pw, ph), .3, .55, 1.15); bloom.setSize(pw, ph); bloom.renderToScreen = false;
+  G.tD.value = rtMain.depthTexture; mixPass.uniforms.tC.value = rtMain.texture; [confetti, sparks].forEach(b => b.m.uniforms.uH.value = ph / (2 * Math.tan(camera.fov * PI / 360))); [smoke, dust].forEach(b => b.material.uniforms.uH.value = ph / (2 * Math.tan(camera.fov * PI / 360)));
+  const sm = [2048, 3072, 4096][quality]; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; }
+}
+const draw = (mat, target) => { full.material = mat; renderer.setRenderTarget(target); full.render(renderer); };
+function renderFrame() {
+  chooseDetail(); blades.visible = camera.position.y < 6 && abs(camera.position.x) < 44 && quality > 0; camera.updateMatrixWorld(); renderer.setRenderTarget(rtMain); renderer.render(scene, camera);
+  G.iP.value.copy(camera.projectionMatrixInverse); G.cW.value.copy(camera.matrixWorld); G.pr.value.copy(camera.projectionMatrix); mixPass.uniforms.on.value = quality ? 1 : 0; mixPass.uniforms.ex.value = A.exposure;
+  if (quality) { draw(aoPass, rtAO); FU.useS.value = sun.castShadow && sun.shadow.map ? 1 : 0; if (sun.shadow.map) FU.tS.value = sun.shadow.map.texture; FU.sM.value.copy(sun.shadow.matrix); FU.sunC.value.set(A.sunCol.r, A.sunCol.g, A.sunCol.b).multiplyScalar(sun.intensity * .62); FU.dens.value = A.fog; draw(fogPass, rtFog); }
+  draw(mixPass, rtMix); bloom.render(renderer, null, rtMix, 0, false); draw(filmPass, null);
+}
 
-let pressed = false;      // is the mouse button down?
-let lastX = 0, lastY = 0; // mouse position in the previous move event
-let movedPixels = 0;      // how far the mouse moved since pressing (to tell a click from a drag)
+/* =====================================================================================
+   PART 11 - CHOOSING A SEAT: picking with the mouse, information about a seat, highlight
+   ===================================================================================== */
+// every seat is drawn once more in a hidden picture, in a colour that is really its number; the colour under the mouse tells us the seat
+const pickScene = new THREE.Scene(), pickBox = box(.52, .95, .62, 0, .45, 0), pickRT = new THREE.WebGLRenderTarget(9, 9), pickBuf = new Uint8Array(324); pickScene.background = new THREE.Color(0);
+blocks.forEach(b => { const m = new THREE.InstancedMesh(pickBox, new THREE.ShaderMaterial({ uniforms: { base: { value: b.start + 1 } }, vertexShader: "flat varying int id; uniform float base; void main(){ id=int(base)+gl_InstanceID; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }", fragmentShader: "flat varying int id; void main(){ gl_FragColor=vec4(float((id>>16)&255),float((id>>8)&255),float(id&255),255.)/255.; }" }), b.count); m.instanceMatrix = b.lo.instanceMatrix; m.boundingSphere = b.lo.boundingSphere; pickScene.add(m); });
+const black = new THREE.MeshBasicMaterial({ color: 0, side: D2 }); solids.forEach(s => { const m = new THREE.Mesh(s.geometry, black); s.updateMatrixWorld(); m.matrixAutoUpdate = false; m.matrix.copy(s.matrixWorld); pickScene.add(m); });
+function pickSeat(x, y) {
+  camera.setViewOffset(innerWidth, innerHeight, x - 4, y - 4, 9, 9); renderer.setRenderTarget(pickRT); renderer.render(pickScene, camera); renderer.readRenderTargetPixels(pickRT, 0, 0, 9, 9, pickBuf); renderer.setRenderTarget(null); camera.clearViewOffset();
+  let best = -1, bd = 99; for (let i = 0; i < 81; i++) { const id = pickBuf[i * 4] << 16 | pickBuf[i * 4 + 1] << 8 | pickBuf[i * 4 + 2], d = (i % 9 - 4) ** 2 + (floor(i / 9) - 4) ** 2; if (id && d < bd) { bd = d; best = id - 1; } } return best;
+}
+const rupee = n => "₹" + n.toLocaleString("en-IN");
+function viewScore(i) { const x = S.x[i], z = S.z[i], y = S.y[i], d = Math.hypot(x, z); return Math.round(clamp(99 - clamp((d - 50) / 62, 0, 1) * 30 - (1 - abs(x) / d) * 13 - abs(y - 12) / 16 * 7, 45, 99)); }     // nearer, more central, medium height = better
+const word = s => s >= 88 ? "Excellent view" : s >= 78 ? "Great view" : s >= 68 ? "Good view" : "Fair view";
+function info(i) { const b = blocks[S.blk[i]], st = STANDS[b.stand]; return { i, b, stand: b.stand + 1, name: st[0], price: st[1], about: st[2], tier: TIERS[b.t].name, row: rowName(S.row[i]), seat: S.num[i], score: viewScore(i), sold: !!S.sold[i], dist: Math.round(Math.hypot(S.x[i], S.z[i])), high: Math.round(S.y[i] + 1.2) }; }
+const line = o => `Stand ${o.stand} ${o.name} · Block ${o.b.label} · Row ${o.row} · Seat ${o.seat}`;
+function nearestFree(i) { if (!S.sold[i]) return i; const b = blocks[S.blk[i]]; let best = -1, bd = 1e9; for (let k = b.start; k < b.start + b.count; k++) if (!S.sold[k]) { const d = (S.x[k] - S.x[i]) ** 2 + (S.z[k] - S.z[i]) ** 2 + (S.y[k] - S.y[i]) ** 2; if (d < bd) { bd = d; best = k; } } return best; }
+function bestIn(b) { let best = -1, bs = -1; for (let i = b.start; i < b.start + b.count; i++) if (!S.sold[i]) { const mid = 1 - abs(S.num[i] - 13) / 40, s = viewScore(i) + mid; if (s > bs) { bs = s; best = i; } } return best; }
+// marker: a glowing ring and light beam over the chosen seat
+const marker = new THREE.Group(), glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, .55), transparent: true, depthWrite: false }), beamM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: D2, blending: THREE.AdditiveBlending, vertexShader: "varying float y; void main(){ y=uv.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }", fragmentShader: "varying float y; void main(){ gl_FragColor=vec4(vec3(2.4,1.5,.3)*(1.-y)*(1.-y)*.7,1.); }" });
+const seatGlow = new THREE.Mesh(seatHi, glowM), ringGlow = new THREE.Mesh(new THREE.TorusGeometry(.62, .035, 8, 40).rotateX(PI / 2), glowM); marker.add(seatGlow, ringGlow, new THREE.Mesh(new THREE.CylinderGeometry(.16, .16, 16, 12, 1, true).translate(0, 8.8, 0), beamM)); seatGlow.scale.setScalar(1.06); marker.traverse(o => o.renderOrder = 7); scene.add(marker);
+let chosen = -1, mode = "orbit", hover = -1;                               // mode: orbit | fly | seat | tour
+function choose(i, quiet) {
+  if (i < 0) return; if (S.sold[i]) { const f = nearestFree(i); if (f < 0) return toast("This block is sold out"); if (!quiet) toast("That seat is taken. Showing the nearest free one"); i = f; }
+  chosen = i; const o = info(i); marker.position.set(S.x[i], S.y[i], S.z[i]); marker.rotation.y = S.yaw[i];
+  $("sTitle").textContent = `Stand ${o.stand}, ${o.name}`; $("sSub").textContent = `${o.tier}, block ${o.b.label}`; $("sRow").textContent = o.row; $("sSeat").textContent = o.seat; $("sPrice").textContent = rupee(o.price); $("sWord").textContent = word(o.score); $("sScore").textContent = o.score + "%"; $("sBar").style.width = o.score + "%";
+  $("why").textContent = `${o.about}. ${o.dist} m from the centre spot, eyes ${o.high} m above the pitch.`; $("seatline").innerHTML = `<b>Stand ${o.stand} ${o.name}</b> · Block ${o.b.label} · Row ${o.row} · Seat ${o.seat} · ${o.score}% view`; $("fav").classList.toggle("on", favs.includes(i)); $("fav").setAttribute("aria-pressed", favs.includes(i));
+}
 
-canvas.addEventListener("pointerdown", e => {
-  canvas.setPointerCapture(e.pointerId);      // keep getting mouse events even if it leaves the canvas
-  pressed = true; movedPixels = 0; autoSpin = false;
-  lastX = e.clientX; lastY = e.clientY;
-  canvas.classList.add("drag");
-});
+/* =====================================================================================
+   PART 12 - CAMERA: orbit, spline flight into a seat, cinematic tour
+   ===================================================================================== */
+const orbit = { th: .95, ph: .93, r: 420, x: 0, y: 4, z: 0 }, goal2 = { th: .62, ph: .86, r: 262, x: 0, y: 4, z: 0 }, HOME = { th: .62, ph: .86, r: 262, x: 0, y: 4, z: 0 };
+const look = { yaw: 0, pitch: 0, fov: 58 }, eye = i => V(S.x[i], S.y[i] + 1.34, S.z[i]).add(V(-Math.sin(S.yaw[i]) * -.02, 0, 0)); let idle = 0, fly = null, tour = null, flat2D = false;
+const setFov = f => { if (abs(camera.fov - f) > .01) { camera.fov = f; camera.updateProjectionMatrix(); } };
+function lookQuat(i) { const e = eye(i), t = V(-S.x[i], 1 - e.y, -S.z[i]), yaw = Math.atan2(-t.x, -t.z), pit = Math.atan2(t.y, Math.hypot(t.x, t.z)); return new THREE.Quaternion().setFromEuler(new THREE.Euler(pit + look.pitch, yaw + look.yaw, 0, "YXZ")); }
+function flyToSeat(i) {
+  choose(i); i = chosen; const a = camera.position.clone(), b = eye(i), inside = bowl(a) < 31 && a.y < 40, pts = [a]; if (!inside) { const m = V(b.x * .35, 0, b.z * .35), q = V(a.x, 0, a.z).setLength(min(70, Math.hypot(a.x, a.z))); pts.push(V(q.x, max(62, a.y * .55), q.z), V(m.x * .6, 38, m.z * .6)); } pts.push(V(b.x * .72, b.y + 6, b.z * .72), b);      // go in through the roof opening, never through the roof
+  look.yaw = look.pitch = 0; look.fov = 58; fly = { path: new THREE.CatmullRomCurve3(pts, false, "centripetal"), t: 0, T: inside ? 2.4 : 4.2, q0: camera.quaternion.clone(), f0: camera.fov, seat: i }; mode = "fly"; document.body.classList.remove("tour"); hideSheets(); sound.level(.09);
+}
+const bowl = p => (Math.pow(Math.pow(abs(p.x) / 51, 2.5) + Math.pow(abs(p.z) / 66, 2.5), .4) - 1) * 56;
+function leaveSeat() { document.body.classList.remove("seat", "tour"); marker.visible = true; tour = fly = null; const p = camera.position; orbit.r = clamp(p.length(), 30, 460); orbit.th = Math.atan2(p.z, p.x); orbit.ph = clamp(Math.acos(clamp((p.y - 4) / orbit.r, -1, 1)), .05, 1.5); orbit.x = orbit.z = 0; orbit.y = 4; Object.assign(goal2, HOME, { th: orbit.th }); mode = "orbit"; idle = 0; sound.level(.03); }
+// the tour: one curve for the camera, a second curve for what it looks at
+const TOUR = [[[-250, 95, 210], [0, 10, 0], "VISTARA, the whole ground"], [[-90, 120, 150], [0, 0, 0], ""], [[10, 74, 92], [0, 0, -10], "Two tiers, eight stands"], [[22, 30, 44], [-30, 8, -30], ""], [[20, 5, 30], [0, 1.5, 0], "At pitch level"], [[-4, 2.6, 13], [2, 1.4, -20], ""], [[-26, 3, -14], [10, 6, -60], "The Kop End"], [[-20, 9, -36], [60, 14, 0], ""], [[24, 18, -20], [70, 20, 40], "Stand 1, on the halfway line"], [[34, 40, 22], [-40, 18, 60], ""], [[70, 92, 70], [0, 20, 0], "Glass and steel roof"], [[190, 50, 150], [40, 12, 0], "Plaza, car parks and city"], [[185, 16, -40], [60, 22, -20], ""], [[120, 150, -170], [0, 0, 0], ""], [[-170, 120, 120], [0, 4, 0], "Choose your seat"]];
+function startTour() { hideSheets(); tour = { t: 0, a: new THREE.CatmullRomCurve3(TOUR.map(p => V(...p[0])), false, "centripetal"), b: new THREE.CatmullRomCurve3(TOUR.map(p => V(...p[1])), false, "centripetal") }; mode = "tour"; document.body.classList.remove("seat"); document.body.classList.add("tour"); sound.level(.06); }
+function moveCamera(dt) {
+  if (mode === "fly") { fly.t = min(1, fly.t + dt / fly.T); const e = smooth(0, 1, fly.t); fly.path.getPoint(e, camera.position); const q = lookQuat(fly.seat); if (fly.path.points.length > 3 && e < .8) { const m = new THREE.Matrix4().lookAt(camera.position, V(0, 2, 0), Y); q.slerp(qb.setFromRotationMatrix(m), 1 - smooth(.45, .8, e)); } camera.quaternion.copy(fly.q0).slerp(q, smooth(0, .4, fly.t)); setFov(lerp(fly.f0, look.fov, e)); if (e > .93) marker.visible = false;
+    if (fly.t >= 1) { mode = "seat"; document.body.classList.add("seat"); const s = fly.seat; setTimeout(() => keepShot(s), 350); } }
+  else if (mode === "seat") { const t = U.time.value; camera.position.copy(eye(chosen)); camera.position.y += sin(t * 1.3) * .006; camera.quaternion.slerp(lookQuat(chosen), min(1, dt * 9)); setFov(lerp(camera.fov, look.fov, min(1, dt * 8))); }
+  else if (mode === "tour") { tour.t += dt / 58; if (tour.t >= 1) return leaveSeat(); tour.a.getPoint(tour.t, camera.position); camera.up.copy(Y); camera.lookAt(tour.b.getPoint(tour.t)); setFov(46); const k = TOUR[floor(tour.t * (TOUR.length - 1) + .3)]; if (k && k[2]) $("cap").textContent = k[2]; }
+  else { idle += dt; if (idle > 14 && !flat2D) goal2.th += dt * .035; const k = 1 - Math.exp(-dt * 4.2); orbit.th += (goal2.th - orbit.th) * k; for (const a of ["ph", "r", "x", "y", "z"]) orbit[a] += (goal2[a] - orbit[a]) * k; camera.position.set(orbit.x + orbit.r * sin(orbit.ph) * cos(orbit.th), max(2, orbit.y + orbit.r * cos(orbit.ph)), orbit.z + orbit.r * sin(orbit.ph) * sin(orbit.th)); camera.up.copy(Y); camera.lookAt(orbit.x, orbit.y, orbit.z); setFov(46); }
+}
+function toBlock(b) { const p = P((b.u0 + b.u1) / 2, 0); Object.assign(goal2, { r: 88, ph: .92, x: b.mid.x * .55, y: b.mid.y * .7, z: b.mid.z * .55 }); const th = Math.atan2(-p.nz, -p.nx); goal2.th = orbit.th + Math.atan2(sin(th - orbit.th), cos(th - orbit.th)); idle = 0; flat2D = false; }
+function goHome() { if (mode !== "orbit") leaveSeat(); Object.assign(goal2, HOME, { th: orbit.th }); flat2D = false; }
 
+/* mouse, touch and keyboard */
+const touches = new Map(); let moved = 0, pinch = 0;
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; idle = 0; canvas.classList.add("drag"); hideTip(); sound.wake(); });
 canvas.addEventListener("pointermove", e => {
-  if (!pressed) return;
-  const dx = e.clientX - lastX, dy = e.clientY - lastY;
-  lastX = e.clientX; lastY = e.clientY;
-  movedPixels += Math.abs(dx) + Math.abs(dy);
-  if (seatMode) {                              // inside a seat: turn the head
-    look.yaw   = Math.max(-1.7, Math.min(1.7, look.yaw + dx * 0.004));
-    look.pitch = Math.max(-1.0, Math.min(0.9, look.pitch + dy * 0.004));
-  } else {                                     // outside: turn round the stadium
-    goal.theta -= dx * 0.005;
-    goal.phi = Math.max(0.12, Math.min(1.5, goal.phi - dy * 0.004));
-  }
+  const t = touches.get(e.pointerId); if (!t) { hoverAt = [e.clientX, e.clientY]; return; } const dx = e.clientX - t[0], dy = e.clientY - t[1]; t[0] = e.clientX; t[1] = e.clientY; moved += abs(dx) + abs(dy); idle = 0;
+  if (touches.size === 2) { const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoom(pinch / d); pinch = d; return; }
+  if (mode === "seat") { look.yaw = clamp(look.yaw + dx * .0028, -1.9, 1.9); look.pitch = clamp(look.pitch + dy * .0024, -.8, .9); }
+  else if (mode === "orbit") { if (e.buttons === 2 || e.shiftKey) { const s = orbit.r * .0014, c = cos(orbit.th), n = sin(orbit.th); goal2.x = clamp(goal2.x + (n * dx - c * dy) * s, -80, 80); goal2.z = clamp(goal2.z + (-c * dx - n * dy) * s, -95, 95); } else { goal2.th += dx * .005; goal2.ph = clamp(goal2.ph - dy * .0035, .05, 1.5); } }
 });
+const up = e => { touches.delete(e.pointerId); if (!touches.size) { canvas.classList.remove("drag"); pinch = 0; } };
+canvas.addEventListener("pointerup", e => { const tap = moved < 6 && touches.size === 1; up(e); if (!tap) return; if (mode === "tour") return leaveSeat(); if (mode !== "orbit") return; const i = pickSeat(e.clientX, e.clientY); if (i < 0) return; if (i === chosen) flyToSeat(i); else { choose(i); $("card").animate([{ opacity: .4 }, { opacity: 1 }], 250); } });
+canvas.addEventListener("dblclick", e => { if (mode === "orbit") { const i = pickSeat(e.clientX, e.clientY); if (i >= 0) flyToSeat(i); } });
+canvas.addEventListener("pointercancel", up); canvas.addEventListener("contextmenu", e => e.preventDefault()); canvas.addEventListener("pointerleave", () => { hoverAt = null; hideTip(); });
+const zoom = k => { idle = 0; if (mode === "seat") look.fov = clamp(look.fov * k, 14, 78); else goal2.r = clamp(goal2.r * k, 24, 460); };
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -120, 120) * .0012)); }, { passive: false });
+addEventListener("keydown", e => { if (/INPUT/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === "escape") { if ($("modal").classList.contains("on")) closeModal(); else if (mode !== "orbit") leaveSeat(); else hideSheets(); } else if (k === "t") startTour(); else if (k === "v") flyToSeat(chosen); else if (k === "h") document.body.classList.toggle("clean"); else if (k === "arrowleft") goal2.th += .15; else if (k === "arrowright") goal2.th -= .15; else if (k === "g") { if (match.pause <= 0) goal(floor(Math.random() * 2)); } else if (k === "w") { U.wave.start = U.time.value; } });
+addEventListener("resize", resize);
+let hoverAt = null, lastHover = 0; const hideTip = () => { $("tip").style.display = "none"; hover = -1; canvas.classList.remove("point"); };
+function doHover(now) { if (mode !== "orbit" || !hoverAt || touches.size || now - lastHover < 90) return; lastHover = now; const [x, y] = hoverAt; hoverAt = null; const i = pickSeat(x, y); if (i < 0) return hideTip(); if (i !== hover) { hover = i; const o = info(i); $("tip").innerHTML = `<b>Block ${o.b.label}, row ${o.row}, seat ${o.seat}</b><span>${o.sold ? "Taken" : rupee(o.price) + " · " + o.score + "% view"}</span>`; } $("tip").style.display = "block"; $("tip").style.left = min(innerWidth - 220, x + 16) + "px"; $("tip").style.top = max(8, y - 60) + "px"; canvas.classList.add("point"); }
 
-canvas.addEventListener("pointerup", e => {
-  canvas.classList.remove("drag");
-  // a press that hardly moved is a click: lock the seat under the mouse
-  if (pressed && movedPixels < 6 && !seatMode) {
-    const i = pickSeat(e.clientX, e.clientY);
-    if (i >= 0) lockSeat(i);
-  }
-  pressed = false;
-});
-canvas.addEventListener("pointercancel", () => { pressed = false; canvas.classList.remove("drag"); });
+/* =====================================================================================
+   PART 13 - THE PAGE: buttons, search, sheets, plan, gallery, demo ticket, sound
+   ===================================================================================== */
+const icon = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = { explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', seats: '<path d="M7 4v9h10V4M5 11v6h14v-6M8 17v3M16 17v3"/>', gallery: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 5"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>', heart: '<path d="M12 20S4 15 4 9.500A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.500C20 15 12 20 12 20z"/>', minus: '<path d="M5 12h14"/>', plus: '<path d="M5 12h14M12 5v14"/>', home: '<path d="M4 11l8-7 8 7v9H4z"/>', film: '<path d="M4 6h11v12H4zM15 10l5-3v10l-5-3"/>', clear: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>', mist: '<path d="M4 8h16M6 12h12M4 16h16"/>', rain: '<path d="M7 14a4 4 0 0 1 .5-8A5 5 0 0 1 17 7.500a3.300 3.300 0 0 1 0 6.500M9 17l-1 3M13 17l-1 3M17 17l-1 3"/>', fans: '<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0M16 6a3 3 0 0 1 0 5M18 14a6 6 0 0 1 3 5"/>', sound: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>' };
+let tt; function toast(t) { $("toast").textContent = t; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 2600); }
+let favs = []; try { favs = JSON.parse(localStorage.getItem("vistaraFav3D") || "[]").filter(i => i < SEATS); } catch (e) { }           // some previews block storage: then favourites last until the page closes
+$("fav").innerHTML = icon(I.heart); $("fav").onclick = () => { favs = favs.includes(chosen) ? favs.filter(i => i !== chosen) : [chosen, ...favs]; try { localStorage.setItem("vistaraFav3D", JSON.stringify(favs)); } catch (e) { } choose(chosen, 1); showFavs(); toast(favs.includes(chosen) ? "Saved to favourites" : "Removed from favourites"); };
+// left rail and sheets
+["explore", "seats", "gallery", "info"].forEach(n => { const b = document.createElement("button"); b.id = "r-" + n; b.innerHTML = icon(I[n]) + n[0].toUpperCase() + n.slice(1); b.onclick = () => { hideSheets(); if (n !== "explore") { $("sh-" + n).classList.add("on"); mark(n); } }; $("rail").append(b); });
+const mark = n => document.querySelectorAll("#rail button").forEach(b => b.classList.toggle("on", b.id === "r-" + n)); function hideSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); mark("explore"); } mark("explore");
+let tab = 0; function showBlocks() { $("blocks").innerHTML = ""; blocks.filter(b => b.t === tab).forEach(b => { let f = 0; for (let i = b.start; i < b.start + b.count; i++) f += !S.sold[i]; const e = document.createElement("button"); e.innerHTML = `${b.label}<small>${f} free</small>`; e.title = STANDS[b.stand][0]; e.onclick = () => { choose(bestIn(b)); toBlock(b); }; $("blocks").append(e); }); }
+document.querySelectorAll("#tierTabs button").forEach(b => b.onclick = () => { tab = +b.dataset.t; document.querySelectorAll("#tierTabs button").forEach(x => x.classList.toggle("on", x === b)); showBlocks(); });
+$("best").onclick = () => { let i = -1; blocks.forEach(b => { const k = bestIn(b); if (k >= 0 && (i < 0 || viewScore(k) > viewScore(i))) i = k; }); choose(i); toBlock(blocks[S.blk[i]]); };
+// colour all seats by availability, view or price
+const paints = { real: ["The real seat colours.", i => S.col[i]], free: ["Yellow seats are free, dark seats are taken.", i => S.sold[i] ? 0x1b2621 : 0xf5b93f], view: ["Yellow is the best view, then green, and blue is the weakest.", i => col.setHSL(lerp(.62, .12, smooth(52, 97, viewScore(i))), .85, lerp(.16, .52, smooth(52, 97, viewScore(i)))).getHex()], price: ["Pale is " + rupee(6200) + ", deep red is " + rupee(20800) + ".", i => col.set(0xf3dfae).lerp(new THREE.Color(0x9c1414), (STANDS[blocks[S.blk[i]].stand][1] - 6200) / 14600).getHex()] };
+document.querySelectorAll("#paint button").forEach(b => b.onclick = () => { document.querySelectorAll("#paint button").forEach(x => x.classList.toggle("on", x === b)); const p = paints[b.dataset.p]; $("paintNote").textContent = p[0]; crowd.visible = b.dataset.p === "real" && state.crowd; blocks.forEach(k => { for (let i = 0; i < k.count; i++) k.lo.setColorAt(i, new THREE.Color(p[1](k.start + i))); k.lo.instanceColor.needsUpdate = true; }); });
+function seatButton(i) { const o = info(i), b = document.createElement("button"); b.className = "out"; b.style.cssText = "display:block;width:100%;text-align:left;margin-bottom:6px;font-weight:500"; b.textContent = `Block ${o.b.label}, row ${o.row}, seat ${o.seat}`; b.onclick = () => { choose(i); toBlock(o.b); }; return b; }
+function showFavs() { $("favs").innerHTML = favs.length ? "" : "<p>Press the heart on a seat to keep it here.</p>"; favs.forEach(i => $("favs").append(seatButton(i))); }
+$("info").innerHTML = `<p>${SEATS.toLocaleString("en-IN")} seats in this model, on two tiers.</p><h3>Stands</h3><table class="kv">${STANDS.map((s, i) => `<tr><td>${i + 1} ${s[0]}</td><td>${rupee(s[1])}</td></tr>`).join("")}</table>
+  <h3>Tiers</h3><table class="kv">${TIERS.map((t, k) => `<tr><td>${t.name}</td><td>${t.rows} rows, ${blocks.filter(b => b.t === k).reduce((a, b) => a + b.count, 0).toLocaleString("en-IN")} seats</td></tr>`).join("")}<tr><td>Pitch</td><td>105 x 68 m</td></tr></table>
+  <h3>How it is drawn</h3><table class="kv tech">${[["Modelling", "One plan curve and cross-sections generate the bowl, roof and roads"], ["Materials", "Physically based, with detail made in shaders"], ["Instancing", "Seats, fans, trees, cars and steel share shapes"], ["Lighting", "Real-time light probe for bounced light, plus ambient occlusion"], ["Sky", "Light scattering model, clouds and stars"], ["Fog", "Ray-marched, so the roof cuts real light shafts"], ["Particles", "Confetti, fireworks, smoke, rain and dust"]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>
+  <h3>Keys</h3><table class="kv tech">${[["V", "View from the chosen seat"], ["T", "Cinematic tour"], ["G", "Score a goal"], ["W", "Mexican wave"], ["H", "Hide the buttons"], ["Esc", "Go back"]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`;
+// bottom dock
+const dock = (id, ic, label, text, fn) => { const b = document.createElement("button"); b.id = "d-" + id; b.innerHTML = (ic ? icon(I[ic]) : "") + (text ? `<span${ic ? ' class="wide"' : ""}>${text}</span>` : ""); b.title = label; b.setAttribute("aria-label", label); b.onclick = fn; $("dock").append(b); return b; }, sep = () => { const s = document.createElement("i"); s.className = "sep"; $("dock").append(s); };
+dock("out", "minus", "Zoom out", "", () => zoom(1.25)); dock("in", "plus", "Zoom in", "", () => zoom(.8)); dock("home", "home", "Whole stadium", "", goHome); dock("flat", "", "Switch between plan view and 3D view", "2D", () => { flat2D = !flat2D; if (flat2D) Object.assign(goal2, HOME, { ph: .05, r: 330, th: PI / 2 }); else goHome(); $("d-flat").textContent = flat2D ? "3D" : "2D"; }); dock("tour", "film", "Cinematic tour", "Tour", startTour); sep();
+{ const r = document.createElement("input"); r.type = "range"; r.id = "time"; r.min = 5; r.max = 22; r.step = .1; r.value = state.hour; r.setAttribute("aria-label", "Time of day"); const c = document.createElement("span"); c.id = "clock"; const show = () => c.textContent = String(floor(state.hour)).padStart(2, "0") + ":" + String(floor(state.hour % 1 * 60)).padStart(2, "0"); r.oninput = () => { state.hour = +r.value; show(); setLight(); }; show(); $("dock").append(r, c); }
+["clear", "mist", "rain"].forEach(w => dock(w, w, w[0].toUpperCase() + w.slice(1) + " weather", "", () => { state.weather = w; ["clear", "mist", "rain"].forEach(k => $("d-" + k).classList.toggle("on", k === w)); setLight(); })); $("d-clear").classList.add("on"); sep();
+dock("fans", "fans", "Show or hide the fans", "", () => { state.crowd = !state.crowd; crowd.visible = state.crowd; $("d-fans").classList.toggle("on", state.crowd); setLight(); }).classList.add("on"); dock("sound", "sound", "Stadium sound", "", () => { state.sound = !state.sound; $("d-sound").classList.toggle("on", state.sound); sound.wake(); sound.level(.03); });
+dock("full", "full", "Full screen", "", () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => toast("Full screen is not allowed here"))); const QN = ["Low", "Medium", "High"], qb2 = dock("q", "", "Picture quality", QN[quality], () => { setQuality((quality + 1) % 3); autoQ = false; toast(QN[quality] + " picture quality"); });
+function setQuality(q) { quality = q; qb2.textContent = QN[q]; resize(); }
+$("goSeat").onclick = () => flyToSeat(chosen); $("leave").onclick = leaveSeat; $("endtour").onclick = leaveSeat; $("book1").onclick = $("book2").onclick = () => openModal();
+// search: "102 G 12", "south", "upper west"
+$("q").oninput = () => { const t = $("q").value.trim().toLowerCase(), r = $("res"); r.innerHTML = ""; r.classList.toggle("on", !!t); if (!t) return; const m = t.match(/(\d{1,3})\s*([a-v])?\s*(\d{1,2})?/), tier = /upper/.test(t) ? 1 : /lower/.test(t) ? 0 : -1, name = t.replace(/upper|lower|tier|stand|block/g, "").trim();
+  const list = blocks.filter(b => (tier < 0 || b.t === tier) && (m ? String(b.label).startsWith(m[1]) : !name || STANDS[b.stand][0].toLowerCase().startsWith(name))).slice(0, 8);
+  list.forEach(b => { let i = -1; if (m && m[2]) for (let k = b.start; k < b.start + b.count; k++) if (rowName(S.row[k]) === m[2].toUpperCase() && (!m[3] || S.num[k] === +m[3])) { i = k; break; } if (i < 0) i = bestIn(b); const o = info(i), e = document.createElement("button"); e.innerHTML = `<b>Block ${b.label}</b>, row ${o.row}, seat ${o.seat}<small>${o.name}, ${o.tier.toLowerCase()}, ${rupee(o.price)}</small>`; e.onclick = () => { choose(i); toBlock(b); r.classList.remove("on"); $("q").value = ""; }; r.append(e); }); if (!list.length) r.innerHTML = "<div style='padding:8px'>Nothing found. Try 102 G 12 or upper south.</div>"; };
+$("q").onkeydown = e => { if (e.key === "Enter") $("res").querySelector("button")?.click(); if (e.key === "Escape") { $("q").value = ""; $("q").oninput(); $("q").blur(); } };
+// plan of the stadium in the seat card: both tiers, players, the chosen seat and what it sees
+const mp = $("map").getContext("2d"), MX = x => 264 + x * 1.52, MZ = z => 166 + z * 1.52, ringPath = (u0, u1, d0, d1) => { mp.beginPath(); for (let i = 0; i <= 14; i++) { const p = P(lerp(u0, u1, i / 14), d0); mp.lineTo(MX(p.x), MZ(p.z)); } for (let i = 14; i >= 0; i--) { const p = P(lerp(u0, u1, i / 14), d1); mp.lineTo(MX(p.x), MZ(p.z)); } mp.closePath(); };
+function drawMap() { mp.clearRect(0, 0, 528, 332); const c = blocks[S.blk[chosen]]; blocks.forEach(b => { const t = TIERS[b.t]; ringPath(b.u0 + .0018, b.u1 - .0018, t.d, t.endD - (b.t ? 0 : 1)); mp.fillStyle = b === c ? "#F5B93F" : b.stand === c.stand ? "#3f7a5f" : "#1f4b39"; mp.fill(); });
+  mp.fillStyle = "#2f7d36"; mp.fillRect(MX(-34), MZ(-52.5), 68 * 1.52, 105 * 1.52); mp.strokeStyle = "rgba(255,255,255,.6)"; mp.lineWidth = 1.5; mp.strokeRect(MX(-34), MZ(-52.5), 68 * 1.52, 105 * 1.52); mp.beginPath(); mp.moveTo(MX(-34), MZ(0)); mp.lineTo(MX(34), MZ(0)); mp.stroke(); men.forEach(m => { if (m.team > 1) return; mp.fillStyle = m.team ? "#ff6a5e" : "#a5dbff"; mp.fillRect(MX(m.x) - 2, MZ(m.z) - 2, 4, 4); }); mp.fillStyle = "#fff"; mp.beginPath(); mp.arc(MX(ball.x), MZ(ball.z), 2.6, 0, TAU); mp.fill();
+  const x = MX(S.x[chosen]), y = MZ(S.z[chosen]), a = Math.atan2(-S.z[chosen], -S.x[chosen]) - (mode === "seat" ? look.yaw : 0); mp.fillStyle = "rgba(245,185,63,.25)"; mp.beginPath(); mp.moveTo(x, y); mp.arc(x, y, 95, a - .45, a + .45); mp.fill(); mp.fillStyle = "#fff"; mp.beginPath(); mp.arc(x, y, 5, 0, TAU); mp.fill();
+  mp.fillStyle = "#A9BBB0"; mp.font = "600 20px Archivo, Arial"; mp.textAlign = "center"; mp.fillText("N", 30, 30); mp.fillText("↑", 30, 52); }
+$("map").onclick = e => { const r = e.target.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 528 - 264) / 1.52, z = ((e.clientY - r.top) / r.height * 332 - 166) / 1.52, t = bowl({ x, z }) > 20 ? 1 : 0; let b = null, bd = 1e9; blocks.forEach(k => { if (k.t !== t) return; const d = (k.mid.x - x) ** 2 + (k.mid.z - z) ** 2; if (d < bd) { bd = d; b = k; } }); choose(bestIn(b)); toBlock(b); };
+// gallery
+const shots = new Set(); function keepShot(i) { if (shots.has(i) || mode !== "seat") return; shots.add(i); renderFrame(); const c = document.createElement("canvas"); c.width = 560; c.height = 330; const k = max(560 / canvas.width, 330 / canvas.height); c.getContext("2d").drawImage(canvas, 280 - canvas.width * k / 2, 165 - canvas.height * k / 2, canvas.width * k, canvas.height * k); const o = info(i), b = document.createElement("button"); b.innerHTML = `<img alt="View from block ${o.b.label}" src="${c.toDataURL("image/jpeg", .82)}">Block ${o.b.label}, row ${o.row}, seat ${o.seat}, ${o.score}% view`; b.onclick = () => flyToSeat(i); $("shots").prepend(b); }
+// demo booking: makes a PDF ticket. No payment, no data leaves the page
+const script = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+function openModal() { const o = info(chosen); $("mSeat").textContent = line(o) + ", " + rupee(o.price); $("modal").classList.add("on"); $("mName").focus(); } const closeModal = () => $("modal").classList.remove("on"); $("mNo").onclick = closeModal; $("modal").onclick = e => { if (e.target === $("modal")) closeModal(); };
+$("modal").querySelector("form").onsubmit = async e => { e.preventDefault(); const o = info(chosen), ref = "VIS-DEMO-" + floor(1000 + Math.random() * 9000), bt = $("mYes"); bt.disabled = true; bt.textContent = "Making ticket";
+  try { if (!window.jspdf) await script("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"); if (!window.QRCode) await script("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"); const q = document.createElement("div"); new QRCode(q, { text: ref + " BLOCK " + o.b.label + " ROW " + o.row + " SEAT " + o.seat, width: 256, height: 256, correctLevel: QRCode.CorrectLevel.M }); const d = new jspdf.jsPDF({ unit: "mm", orientation: "landscape", format: [210, 90] });
+    d.setFillColor(13, 42, 32); d.rect(0, 0, 210, 90, "F"); d.setFillColor(245, 185, 63); d.rect(0, 0, 5, 90, "F"); d.setTextColor(245, 185, 63).setFont("helvetica", "bold").setFontSize(22).text("VISTARA", 14, 18); d.setTextColor(255).setFontSize(15).text(TEAMS[0].name + " vs " + TEAMS[1].name, 14, 30); d.setFont("helvetica", "normal").setFontSize(11).text(["Name: " + $("mName").value, "Stand " + o.stand + " " + o.name + ", " + o.tier, "Block " + o.b.label + "   Row " + o.row + "   Seat " + o.seat, "Price: Rs " + o.price.toLocaleString("en-IN"), "Reference: " + ref], 14, 42, { lineHeightFactor: 1.6 }); d.setTextColor(169, 187, 176).setFontSize(9).text("DEMO TICKET - college project, not valid for entry", 14, 82); d.setFillColor(255); d.rect(148, 18, 52, 52, "F"); d.addImage(q.querySelector("canvas").toDataURL("image/png"), "PNG", 151, 21, 46, 46); d.save(ref + ".pdf");
+    S.sold[o.i] = 1; closeModal(); toast("Demo ticket saved as " + ref + ".pdf"); showBlocks(); } catch (x) { console.error(x); toast("The ticket maker could not load. Check the internet connection"); } bt.disabled = false; bt.textContent = "Get demo ticket"; };
+// sound: crowd noise made from filtered random numbers, no audio files
+const sound = { wake() { if (!state.sound || this.ac) return; try { const a = this.ac = new (window.AudioContext || window.webkitAudioContext)(), b = this.buf = a.createBuffer(1, a.sampleRate * 3, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.g = a.createGain(); this.g.gain.value = 0; this.g.connect(a.destination); [[420, .5, 1], [1100, .8, .4]].forEach(([f, q, v]) => { const s = a.createBufferSource(), p = a.createBiquadFilter(), g = a.createGain(); s.buffer = b; s.loop = true; p.type = "bandpass"; p.frequency.value = f; p.Q.value = q; g.gain.value = v; s.connect(p).connect(g).connect(this.g); s.start(); }); } catch (e) { } },
+  level(v) { if (this.ac) this.g.gain.setTargetAtTime(state.sound && state.crowd ? v * 2 : 0, this.ac.currentTime, .6); }, cheer() { if (!this.ac || !state.sound) return; const a = this.ac, s = a.createBufferSource(), p = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime; s.buffer = this.buf; s.loop = true; p.type = "bandpass"; p.frequency.value = 900; p.Q.value = .6; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.5, t + .5); g.gain.exponentialRampToValueAtTime(.001, t + 6); s.connect(p).connect(g).connect(a.destination); s.start(); s.stop(t + 6.2); } };
 
-canvas.addEventListener("wheel", e => {
-  e.preventDefault(); autoSpin = false;
-  if (seatMode) fov = Math.max(28, Math.min(85, fov + e.deltaY * 0.04));          // zoom = narrower view
-  else goal.r = Math.max(40, Math.min(700, goal.r * (1 + e.deltaY * 0.0012)));    // zoom = come closer
-}, { passive: false });
-
-addEventListener("keydown", e => { if (e.key === "Escape" && seatMode) unlockSeat(); });
-
-addEventListener("resize", () => {              // keep the picture right when the window changes size
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
-
-// the animation loop: runs about 60 times a second, moves the camera a little and draws one picture
-let lastTime = performance.now();
-function frame(now) {
-  requestAnimationFrame(frame);                           // ask the browser to call us again for the next picture
-  const dt = Math.min(0.05, (now - lastTime) / 1000);     // seconds since the last picture (max 0.05)
-  lastTime = now;
-
-  if (seatMode) {
-    // where the spectator is looking right now (up/down = pitch, left/right = base direction + yaw)
-    const lookTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(look.pitch, look.base + Math.PI + look.yaw, 0, "YXZ"));
-    if (flight.t < 1) {
-      // fly in over 1.6 seconds, easing in and out, rising 25 m on the way so it looks like a swoop
-      flight.t = Math.min(1, flight.t + dt / 1.6);
-      const e = flight.t * flight.t * (3 - 2 * flight.t);
-      camera.position.lerpVectors(flight.fromPos, flight.toPos, e);
-      camera.position.y += Math.sin(e * Math.PI) * 25;
-      camera.quaternion.copy(flight.fromTurn).slerp(lookTurn, e);
-    } else {
-      camera.position.copy(flight.toPos);                 // arrived: sit still, only the head turns
-      camera.quaternion.copy(lookTurn);
-    }
-    camera.fov = fov; camera.updateProjectionMatrix();
-  } else {
-    if (autoSpin) goal.theta += dt * 0.12;                // gentle slow turn at the start
-    const k = Math.min(1, dt * 5);                        // how fast we glide towards the goal
-    let d = goal.theta - orbit.theta;
-    d = Math.atan2(Math.sin(d), Math.cos(d));             // take the short way round the circle
-    orbit.theta += d * k;
-    orbit.phi += (goal.phi - orbit.phi) * k;
-    orbit.r   += (goal.r   - orbit.r)   * k;
-    // turn (theta, phi, r) into an x, y, z position and look at the middle of the stadium
-    const sp = Math.sin(orbit.phi);
-    camera.position.set(orbit.r * sp * Math.cos(orbit.theta), 8 + orbit.r * Math.cos(orbit.phi), orbit.r * sp * Math.sin(orbit.theta));
-    camera.lookAt(0, 8, 0);
-  }
-  renderer.render(scene, camera);                         // draw the picture
+/* =====================================================================================
+   PART 14 - START AND ANIMATION LOOP
+   ===================================================================================== */
+await step("Balancing the light", 90); if (params.has("q")) quality = clamp(+params.get("q"), 0, 2); if (params.has("hour")) state.hour = +params.get("hour"); if (params.has("weather") && W[params.get("weather")]) state.weather = params.get("weather");
+qb2.textContent = QN[quality]; resize(); U.time.value = 20; U.cheer.target = 0; kickOff(0); setLight(); showBlocks(); showFavs();
+{ const b = blocks[1]; let i = b.start; while (!(S.row[i] === 6 && S.num[i] === 12)) i++; choose(i, 1); }
+playMatch(.016); drawScore(); drawMap(); moveCamera(0); camera.updateMatrixWorld(); bakeGI(); giDirty = 0;
+let last = 0, tick = 0, slow = 0, count = 0, autoQ = !params.has("q");
+function update(dt, now) {
+  U.time.value += dt; U.cheer.value += ((U.cheer.target || 0) - U.cheer.value) * min(1, dt * 2.5); if (U.wave.start !== undefined) { const t = U.time.value - U.wave.start; U.wave.value = t < 12 ? t * TAU / 6 - PI : -9; }
+  playMatch(dt); moveOutside(dt); moveCamera(dt); adTex.offset.x += dt * .02; ringGlow.scale.setScalar(1 + .12 * sin(U.time.value * 4)); if ((tick += dt) > .2) { tick = 0; drawScore(); drawMap(); } if (giDirty > 0 && (giDirty -= dt) <= 0) bakeGI(); doHover(now);
 }
-requestAnimationFrame(frame);                             // start the loop
+function frame(now) {
+  requestAnimationFrame(frame); const real = (now - last) / 1000, dt = min(.05, real); last = now; update(dt, now); renderFrame();
+  if (autoQ && document.visibilityState === "visible" && real < 1) { slow += real; if (++count === 70) { if (slow / 70 > 1 / 26 && quality) { setQuality(quality - 1); } else if (slow / 70 < 1 / 30) autoQ = count < 0; count = 0; slow = 0; } }       // too slow for about 3 seconds: lower the quality one step
+}
+renderFrame(); window.READY = true; $("bar").firstChild.style.width = "100%"; $("loader").classList.add("off"); setTimeout(() => { $("loader").remove(); toast("Drag to rotate, scroll to zoom, click a seat to choose it"); }, 900);
+if (params.has("still")) window.V3 = { THREE, scene, camera, renderer, S, blocks, state, U, A, match, sun, setLight, bakeGI, update, renderFrame, choose, flyToSeat, startTour, goal, kickOff, celebrate, orbit, goal2, look, resize, MAT, setQuality, pickSeat, get mode() { return mode; }, get tour() { return tour; } };
+else requestAnimationFrame(t => { last = t; frame(t); });
 </script>
 </body>
 </html>
